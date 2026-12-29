@@ -1,5 +1,50 @@
 # AI Enterprise Studio — Command HQ
 
+<p><strong>Ingénierie IA appliquée · Systèmes multi-agents · Automatisation métier · Supervision humaine</strong></p>
+
+## Vue d'ensemble
+
+Command HQ est un projet personnel de plateforme locale d'agents IA spécialisés. L'objectif est de transformer des objectifs métier en missions suivies, en séparant les propositions des modèles des opérations réellement autorisées.
+
+| Domaine | Mise en œuvre |
+| --- | --- |
+| Agents IA | 14 rôles spécialisés et délégation de tâches |
+| Intégrations LLM | Adaptateurs OpenAI et Anthropic ; appels d'outils |
+| Applications métier | CRM, support, ventes, documents et suivi des missions |
+| Gouvernance | Contrôle des permissions, validation humaine, budgets, journalisation |
+| Qualité | Tests automatisés Windows/Linux, parcours navigateur et sauvegardes |
+
+### Architecture
+
+```mermaid
+flowchart TD
+    O[Objectifs du propriétaire] --> OR[Orchestrateur Python]
+    OR --> A[Agents spécialisés]
+    A --> L[Adaptateurs LLM]
+    A --> T[Outils et services métier]
+    T --> V{Action externe sensible ?}
+    V -->|Oui| H[Validation humaine]
+    V -->|Non| D[État local et journal]
+    H --> D
+    D --> UI[Tableau de bord local]
+```
+
+**Stack :** Python · SQLite · API LLM · GitHub Actions.
+
+### État et démonstration
+
+Le projet est documenté comme une application locale expérimentale. Le profil de démonstration isolé permet d'explorer les écrans sur des données fictives. Au 8 décembre 2026, l'Automation Center est encore simulé et aucun client réel n'est déclaré ; les clés Stripe sont de test. L'architecture ne constitue pas une preuve de conformité réglementaire ni de déploiement en DSI.
+
+- [Démonstration isolée](docs/DEMONSTRATION.md)
+- [État actuel et limites](docs/ETAT.md)
+- [Architecture détaillée](docs/CONCEPTION.md)
+- [Adaptateurs LLM](ai_studio/llm.py) · [Orchestrateur](ai_studio/orchestrator.py) · [Rôles](ai_studio/agents.py)
+- [Tests et intégration continue](.github/workflows/tests.yml) · [Résultats GitHub Actions](https://github.com/Ax-07/Ax-07-Claude-AI-Entreprise-v-gpt/actions)
+
+---
+
+## Guide technique existant
+
 Application locale qui fait travailler une équipe de 14 agents IA pour une micro-entreprise française : tu fixes des objectifs, les agents planifient et produisent, et **rien ne sort sans ta validation** (emails, paiements, publications, documents envoyés aux clients). Tout tourne sur ton PC : moteur Python, base SQLite, tableau de bord dans le navigateur.
 
 **Documentation :** [état du projet, en clair](docs/ETAT.md) · [feuille de route](docs/FEUILLE_DE_ROUTE.md) · [reprendre le développement](docs/CONTINUITE.md) · [conception](docs/CONCEPTION.md) · [carte de toute la documentation](docs/README.md).
