@@ -1464,3 +1464,54 @@ drag/drop média, trim, inspecteur, raccourcis, réglages et export.
 Pas encore de docking libre, d'onglets personnalisables, ni de
 persistance globale de la disposition ; qualification visuelle
 Windows nécessaire.
+
+
+### Lot 9 de consolidation — phases 4 à 6D (31/12/2026)
+
+Point de reprise de la migration React (branche migration/react-frontend).
+Les phases 4 (waveforms 99c4c70), 5 (filmstrip f8794a6),
+6A (cache des courbes 1797599), 6B (isolation des pistes React
+526ff7e) et 6C (préparation PCM incrémentale 3610c7a) sont
+implémentées. Le correctif f79513f aligne le test historique de
+rotation sur les angles entiers de 0 à 359 degrés. La suite
+test_studio_native_timeline a réussi sur le PC du propriétaire
+(43 tests, 0,059 s) et dans une copie ciblée de validation (43 tests).
+La CI globale reste à relancer lorsque le compte GitHub du
+propriétaire le permettra ; les commits temporaires portent
+[skip ci], sans changement de la configuration CI ni de main.
+
+Phase 6D : deux rapports WebView2 fournis le 31/12/2026 par le
+propriétaire sur le montage de qualification, révision 2,
+960x540, 345 images à 30 i/s, PCM 552000 échantillons par canal.
+
+| Indicateur | Référence 08F.3.6.2/3 | Mesure 31/12 |
+|---|---:|---:|
+| Lecture complète, appels canvas/s | 29,8 | 29,7 |
+| Images sautées | 0 | 0 |
+| HTTP médiane / P95 / max (ms) | 21,05 / 30,7 / 40,3 | 21,2 / 24,5 / 38 |
+| Canvas médiane / P95 / max (ms) | 1,3 / 1,8 / 2,5 | 1,3 / 1,4 / 2,1 |
+| Requête + canvas médiane / P95 / max (ms) | 22,4 / 32 / 41,7 | 22,5 / 25,8 / 39,4 |
+| Retard vidéo horloge audio (images) | 0–1 | 0–1 |
+| Scrubs terminés | 10/10 | 10/10 |
+| Scrub médiane / P95 / max (ms) | 55,4 / 66,5 / 66,5 | 51,35 / 67,5 / 67,5 |
+| Scrub images intermédiaires | 28 | 26 |
+| Scrub durée totale (ms) | 2517 | 2525 |
+
+Le premier rapport contient une lecture complète (reason=end,
+11606 ms, 345 nouvelles peintures, 0 saut). Le second contient
+le résultat du scrub scripté (status=ok) et remplace la lecture
+complète par une lecture courte (pause à l'image 39) : ne pas
+mélanger ces deux échantillons. Le P95 HTTP a diminué de 20,2 %
+et le P95 requête + canvas de 19,4 %. Le P95 du scrub est
+inférieur à l'objectif documenté de 100 ms, mais est légèrement
+supérieur à la référence (+1 ms) ; médiane inférieure de 4,05 ms.
+Les 10 cibles sont confirmées. La recette ciblée de référence est
+réussie ; le gain causal des optimisations n'est pas établi par
+une seule mesure. Pas de mesure directe du temps de préparation
+PCM, de mémoire, de présentation physique ou du scrub manuel.
+
+Suite proposée : qualification des montages plus importants avec
+superpositions, automations et export réel ; vérifier l'intégrité,
+la réactivité, les ressources et la synchronisation mesurée.
+Ne pas basculer l'entrée par défaut ni fusionner main avant
+qualification globale et validation explicite du propriétaire.
