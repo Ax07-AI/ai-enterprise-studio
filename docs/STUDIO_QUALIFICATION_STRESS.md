@@ -63,3 +63,40 @@ seront qualifiés séparément avant de clore cette phase.
 Fermer normalement la session : le profil de test est supprimé,
 ne rien y conserver. Aucun changement de production, de dépendance,
 de permissions ou de la branche main.
+
+
+## Première mesure réelle Windows — 31/12/2026
+
+Rapport WebView2 fourni par le propriétaire, révision 2, 960 × 540,
+900 images, 30 i/s, 1 440 000 échantillons PCM par canal.
+Lecture complète (reason=end), de l'image 0 à 899 en 30069 ms.
+
+| Indicateur | Montage simple (phase 6D) | Stress 30 s |
+|---|---:|---:|
+| Appels canvas/s | 29,7 | 27,9 |
+| Images sautées | 0 | 61 |
+| HTTP médiane / P95 / max (ms) | 21,2 / 24,5 / 38 | 32,4 / 43,1 / 71,5 |
+| Canvas médiane / P95 / max (ms) | 1,3 / 1,4 / 2,1 | 1,3 / 1,7 / 2,6 |
+| Requête + canvas médiane / P95 / max (ms) | 22,5 / 25,8 / 39,4 | 33,8 / 44,5 / 73 |
+| Retard vidéo max (images, horloge Web Audio) | 1 | 2 |
+| Scrubs terminés | 10/10 | 10/10 |
+| Scrub médiane / P95 / max (ms) | 51,35 / 67,5 / 67,5 | 67,45 / 114 / 114 |
+| Durée du scrub scripté (ms) | 2525 | 2682 |
+| Images intermédiaires du scrub | 26 | 10 |
+
+838 nouvelles peintures lors de la lecture ; environ 6,8 % des
+900 images sautées. Le P95 de scrubbing dépasse l'objectif de
+100 ms. Lecture et 10 cibles terminées, mais la qualification de
+fluidité est insuffisante sur ce montage. La latence de la requête
+HTTP augmente davantage que celle du canvas ; la mesure agrégée
+ne permet pas d'attribuer la cause au décodage MLT, à l'IPC, au
+serveur, au transport HTTP ou à la charge de la machine. Mesures
+CPU/RAM, temps de préparation, observations visuelles/sonores et
+sortie physique non fournis. Rendu E1 réel non exécuté.
+
+Priorité suivante : instrumentation agrégée séparant décodage MLT,
+IPC, serveur, HTTP et peinture, idéalement par nombre de couches
+visibles ; répéter les recettes et mesurer les ressources avant
+de choisir une optimisation. Conserver les deux fixtures et ne
+pas abaisser la qualité ou supprimer des automations pour rendre
+le test artificiellement plus favorable.
