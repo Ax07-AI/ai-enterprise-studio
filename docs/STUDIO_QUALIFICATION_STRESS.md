@@ -225,3 +225,49 @@ réutilisation après échec, statistiques). Build React complet
 et mesure WebView2 réelle non exécutés ici. Refaire le stress
 test identique et comparer au benchmark instrumenté df55c0d,
 notamment la séparation en-têtes/corps. Ne pas déclencher de CI.
+
+
+## Mesure RGB 1 Windows (après 699aa0a)
+
+Rapport complet propriétaire, révision 2, 960 × 540, 900 images à
+30 i/s, PCM 1 440 000 échantillons par canal. Lecture complète
+0–899 en 30052 ms, 867 nouvelles peintures, 32 sauts, 28,8 appels
+canvas/s, retard vidéo max 2 images. 867/867 timings natifs/client.
+
+| Indicateur | Référence instrumentée | RGB 1 |
+|---|---:|---:|
+| Images sautées | 41 | 32 |
+| HTTP médiane / P95 / max (ms) | 30 / 39,9 / 67,8 | 28,8 / 38,9 / 56,7 |
+| Canvas médiane / P95 (ms) | 1,3 / 1,5 | 1,3 / 1,6 |
+| Requête + canvas médiane / P95 / max (ms) | 31,4 / 41,3 / 69,1 | 30,2 / 40,3 / 58 |
+| MLT médiane / P95 (ms) | 9,974 / 19,58 | 9,941 / 19,4 |
+| IPC médiane / P95 (ms) | 0,455 / 0,636 | 0,457 / 0,599 |
+| Serveur inclusif médiane / P95 (ms) | 16,32 / 26,042 | 16,09 / 26,008 |
+| Résidu HTTP-serveur médiane / P95 (ms) | 13,117 / 16,238 | 12,321 / 15,416 |
+
+Nouveaux chronométrages client : fetch aux en-têtes 27,6/37,6 ms
+(médiane/P95), lecture/copier corps 1,1/1,8 ms, résidu en-têtes
+moins intervalle serveur 11,133/13,795 ms. Le résidu médian se
+situe surtout avant la réception des en-têtes ; la copie du corps
+n'est pas le premier facteur dans cette mesure. Ne pas attribuer
+ce résidu à la seule ouverture TCP : il comprend également
+l'ordonnancement client et les traitements précédant le début du
+chronométrage serveur. Évaluer une modification de transport
+bornée (par exemple réutilisation de connexion sur route RGB
+uniquement), avec vérifications d'isolation/framing et mesure
+comparative, avant toute généralisation.
+
+Par nombre de clips actifs (1/2/3) : 569/223/75 peintures ;
+médiane totale 29,1/34,8/39,3 ms, P95 33,2/42,4/45,1 ms ;
+résidu en-têtes-serveur médian 11,053/11,297/11,134 ms. Gain
+observé limité et non causal sur une seule répétition, surtout
+sur une couche ; budget 33,33 ms dépassé sur les superpositions.
+
+Scrub scripté complet 10/10 (status=ok), 16 intermédiaires,
+2539 ms, médiane 55,15 ms, P95/max 90,9 ms, sous le seuil 100 ms.
+Comparaison au premier stress complet (67,45/114 ms), pas au
+scrub interrompu du benchmark instrumenté. 25 images de scrub
+chronométrées ; corps médiane/P95 1,2/1,6 ms. La recette de
+scrubbing satisfait le seuil sur cet essai, la fluidité de
+lecture reste à consolider. Pas de mesure CPU/RAM ni temps de
+préparation, pas de sortie physique ni export E1 réel.
