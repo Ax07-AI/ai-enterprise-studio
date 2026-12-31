@@ -946,3 +946,29 @@ class NativeProjectTransportTest(ServerBase):
         with self.assertRaisesRegex(StudioError,"non vide"):
             create_fixture(self.cfg,motion=True)
         self.assertEqual(Store(self.cfg).get(p["id"]),p)
+
+
+    @unittest.skipUnless(os.environ.get("HQ_FIXTURE_CHECK")=="1",
+                         "Génération FFmpeg réelle opt-in")
+    def test_native_qualification_stress_fixture(self):
+        from outils.parcours.studio_qualification_fixture import create_fixture
+        from ai_studio.studio import project_mlt, project_audio, native_projects
+        from ai_studio.studio.render.planner import snapshot as export_snapshot
+        p,assets=create_fixture(self.cfg,motion=True,stress=True)
+        self.assertEqual(len(assets),5)
+        self.assertEqual(len(p["document"]["tracks"]),7)
+        self.assertEqual(sum(len(t["clips"]) for t in p["document"]["tracks"]),24)
+        store=Store(self.cfg)
+        snap,_,curves=native_projects.monitor_snapshot(store,p["id"])
+        layout=project_mlt.plan(snap)
+        self.assertEqual(layout["total"],900)
+        self.assertEqual(len(layout["segments"]),16)
+        self.assertEqual(len(layout["visual_layers"]),3)
+        self.assertEqual(project_audio.total_samples(layout),1440000)
+        self.assertEqual(len(curves),12)
+        plan=export_snapshot(store,p["id"],p["revision"],"draft")
+        self.assertEqual(plan["duration_ticks"],30*TICKS)
+        self.assertEqual(len(plan["clips"]),22)
+        self.assertEqual(sum(bool(c.get("automation")) for c in plan["clips"]),12)
+        self.assertEqual(store.get(p["id"]),p)
+        self.assertEqual(self.db.one("SELECT COUNT(*) FROM budget_operations")[0],0)

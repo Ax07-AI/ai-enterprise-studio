@@ -13,6 +13,7 @@ sys.path.insert(0,str(ROOT))
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port",type=int,default=18766)
+    parser.add_argument("--stress",action="store_true",help="Montage de 30 secondes, superpositions et automations")
     args=parser.parse_args()
     from ai_studio.studio import desktop_launch
     # Pas de .env réel, ni clés fournisseur héritées de l'environnement.
@@ -39,7 +40,7 @@ def main():
         cfg.data["finance"]={"daily_review":False}
         desktop_launch.preflight(cfg,args.port)
         emit("Profil temporaire de qualification : génération des médias synthétiques…")
-        project,_=create_fixture(cfg,motion=True)
+        project,_=create_fixture(cfg,motion=True,stress=args.stress)
         emit("Ouvre Studio > "+project["document"]["name"]+". Aucun projet personnel utilisé.")
         desktop_launch.run(cfg,args.port,start,stop,emit)
         emit("Session de qualification terminée ; nettoyage du profil temporaire.")
