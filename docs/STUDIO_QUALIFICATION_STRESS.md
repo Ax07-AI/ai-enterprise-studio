@@ -183,3 +183,45 @@ optimiser la composition MLT si nécessaire. Conserver les
 autorisations, contrôles de révision et intégrité des images ; aucun
 changement de résolution ni de qualité. Qualification E1 réelle
 toujours ouverte.
+
+## Optimisation RGB 1 — réutilisation du tampon client
+
+La pompe NativePlayback conserve un tampon RGB de taille exacte
+(width × height × 3), distinct du tampon RGBA déjà réutilisé.
+Chaque requête normale est attendue, puis la frame confirmée est
+peinte synchroniquement avant la suivante. L'aperçu des gestes
+conserve ses propres allocations. Le tampon emprunté ne peut pas
+être partagé entre requêtes simultanées : la capacité complète est
+verrouillée jusqu'à la fin de la lecture ou son échec, et les vues
+partielles sont refusées. Une réponse invalide ne produit aucune
+frame ; le tampon peut avoir été partiellement écrit si le flux
+est tronqué et n'est jamais peint dans ce cas. Le flux valide
+suivant doit intégralement le remplir. L'intégrité des en-têtes
+de session, serial, projet, révision, position, dimensions, type,
+taille et chronométrage natif reste vérifiée ; les en-têtes
+invalides sont rejetés avant copie. Le lecteur est annulé en cas
+d'échec avant EOF, libéré sans annulation redondante après EOF.
+
+À 960 × 540, 1 555 200 octets (1,48 Mio) d'allocation de tampon
+RGB par image ne sont plus renouvelés dans cette pompe, soit
+environ 1,39 Go d'allocations évitées sur 900 requêtes théoriques.
+Ce chiffre ne constitue pas un gain net équivalent de RAM ni
+une mesure de latence. Les chunks du flux sont toujours copiés
+dans le tampon et la conversion RGB/RGBA est inchangée.
+
+Nouveaux champs client, agrégés aussi par couche et dans les
+images du scrub : fetch_to_headers (appel fetch jusqu'aux en-têtes),
+body_read_and_copy (lecture du corps et copie) et
+headers_minus_server (écart signé, en-têtes moins temps serveur
+inclusif). Ce dernier ne mesure pas un temps réseau isolé.
+Les compteurs de couverture et les statistiques historiques
+demeurent. Pas de modification HTTP/1.0, de la sécurité,
+de l'IPC, du renderer ou de la résolution.
+
+Tests Node ciblés : studio.test.js et playback-measurement.test.js,
+19/19 réussis (copie multi-chunk, refus de taille, refus simultané
+sur même ArrayBuffer, métadonnées incorrectes, flux tronqué/long,
+réutilisation après échec, statistiques). Build React complet
+et mesure WebView2 réelle non exécutés ici. Refaire le stress
+test identique et comparer au benchmark instrumenté df55c0d,
+notamment la séparation en-têtes/corps. Ne pas déclencher de CI.

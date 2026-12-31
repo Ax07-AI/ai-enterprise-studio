@@ -97,6 +97,8 @@ export default function NativePlayback({session,projectDocument,suspended=false,
   let disposed=false,raf=0;
   const abort=new AbortController();
   const image=new ImageData(width,height);
+  // La pompe attend chaque réponse puis peint avant la suivante. L’aperçu de geste possède son propre tampon.
+  const rgbBuffer=new Uint8Array(width*height*3);
   const queue=new GestureQueue<{session:MonitorSession;position:number;clip:string;value:Transform},import('@/api/studio').NativeFrame>(
    job=>previewNativeFrame(job.session,job.position,job.clip,job.value,{signal:AbortSignal.any([abort.signal,AbortSignal.timeout(25000)])}),
    (frame,job)=>{if(!disposed&&!suspendedRef.current&&current.current.revision===job.session.revision&&headRef.current===job.position){const ctx=canvas.current?.getContext('2d');if(ctx){nativeFrameRGBA(frame,image.data);ctx.putImageData(image,0,0);}}},
@@ -114,7 +116,7 @@ export default function NativePlayback({session,projectDocument,suspended=false,
     const request=halted.current?null:clock.next(performance.now(),audioPos);
     if(request){
      const requestStarted=performance.now(),probeAtRequest=probe.current;
-     const frame=await sampleNativeFrame(requestedSession,request.position,{signal:AbortSignal.any([abort.signal,AbortSignal.timeout(25000)])});
+     const frame=await sampleNativeFrame(requestedSession,request.position,{signal:AbortSignal.any([abort.signal,AbortSignal.timeout(25000)])},rgbBuffer);
      const received=performance.now();
      if(disposed)return;
      // Le geste courant accepte des images intermédiaires ; pause, inversion,
@@ -131,12 +133,12 @@ export default function NativePlayback({session,projectDocument,suspended=false,
       if(scrubMetrics.painted(request.position,drawn))setScrubReport(scrubMetrics.report());
       setShown(request.position);setConfirmedRevision(requestedSession.revision);
       if(probeAtRequest&&probe.current===probeAtRequest&&!probeAtRequest.signal.aborted&&!clock.playing){
-       probeTimings.current?.record({position:request.position,httpMs:received-requestStarted,paintMs:drawn-drawStarted,native:frame.timing});
+       probeTimings.current?.record({position:request.position,httpMs:received-requestStarted,paintMs:drawn-drawStarted,native:frame.timing,client:frame.clientTiming});
       }
       if(clock.playing)setStats({count:clock.count,skipped:clock.skipped,fps:clock.count*1000/Math.max(1,drawn-started.current)});
       if(clock.playing){
        const audioPosition=pcm.current?.samples&&audio.current?audio.current.position(fps_num,fps_den,total):undefined;
-       measurement.current?.record({position:request.position,httpMs:received-requestStarted,paintMs:drawn-drawStarted,audioPosition,native:frame.timing});
+       measurement.current?.record({position:request.position,httpMs:received-requestStarted,paintMs:drawn-drawStarted,audioPosition,native:frame.timing,client:frame.clientTiming});
        setHead(request.position*step);
        if(audioPosition!==undefined){
         lag.current=Math.max(lag.current,audioPosition-request.position);

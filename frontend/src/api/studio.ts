@@ -144,23 +144,33 @@ export function closeNativeMonitor(s:MonitorSession,io:IO={}){
 }
 
 export type NativeTiming={decodeUs:number;ipcUs:number;serverUs:number};
-export type NativeFrame={width:number;height:number;rgb:Uint8Array;timing?:NativeTiming};
+export type NativeClientTiming={headersMs:number;bodyMs:number};
+export type NativeFrame={width:number;height:number;rgb:Uint8Array;timing?:NativeTiming;clientTiming?:NativeClientTiming};
+const rgbInFlight=new WeakSet<ArrayBuffer>();
 export async function getNativeFrame(s:MonitorSession,io:IO={}):Promise<NativeFrame>{
  if(!ident(s.id)||!ident(s.project_id)||!monitorInt(s.revision,1,Number.MAX_SAFE_INTEGER)||s.state!=='ready'||!s.active||!s.layout||!monitorInt(s.layout.width,1,960)||!monitorInt(s.layout.height,1,540)||!monitorInt(s.frame_serial,1,Number.MAX_SAFE_INTEGER)||!monitorInt(s.delivered,0,s.layout.total-1)||s.delivered!==s.target)throw new ApiError(400,'Image native indisponible.');
  const r=await (io.fetcher??globalThis.fetch)(root+'/native-monitor/'+s.id+'/frame/'+s.frame_serial,{method:'GET',credentials:'same-origin',cache:'no-store',redirect:'error',signal:io.signal,headers:{Accept:'application/octet-stream'}});
  return readNativeRGB(r,s,s.delivered!,s.frame_serial!);
 }
-export async function sampleNativeFrame(s:MonitorSession,position:number,io:IO={}):Promise<NativeFrame>{
+export async function sampleNativeFrame(s:MonitorSession,position:number,io:IO={},target?:Uint8Array<ArrayBuffer>):Promise<NativeFrame>{
  if(!ident(s.id)||!ident(s.project_id)||!monitorInt(s.revision,1,Number.MAX_SAFE_INTEGER)||s.state!=='ready'||!s.active||!s.layout||!monitorInt(s.layout.width,1,960)||!monitorInt(s.layout.height,1,540)||!monitorInt(position,0,s.layout.total-1))throw new ApiError(400,'Image native indisponible.');
+ const size=s.layout.width*s.layout.height*3;
+ // Tampon emprunté jusqu'à la fin du décodage/peinture synchrone ; un seul transfert par slot.
+ if(target&&(!(target.buffer instanceof ArrayBuffer)||target.byteOffset!==0||target.length!==size||target.buffer.byteLength!==size||rgbInFlight.has(target.buffer)))throw new ApiError(400,'Tampon RGB réutilisable invalide ou occupé.');
+ const buffer=target?.buffer;if(buffer)rgbInFlight.add(buffer);
+ const started=performance.now();
+ try{
  const r=await (io.fetcher??globalThis.fetch)(root+'/native-monitor/'+s.id+'/sample',{method:'POST',credentials:'same-origin',cache:'no-store',redirect:'error',signal:io.signal,headers:{Accept:'application/octet-stream','Content-Type':'application/json','X-AI-Studio':'1'},body:JSON.stringify({position,expected_revision:s.revision})});
- return readNativeRGB(r,s,position,null);
+ const headersMs=performance.now()-started;
+ return await readNativeRGB(r,s,position,null,false,target,headersMs);
+ }finally{if(buffer)rgbInFlight.delete(buffer);}
 }
 export async function previewNativeFrame(s:MonitorSession,position:number,clip:string,values:{x:number;y:number;scale:number;rotation?:number},io:IO={}):Promise<NativeFrame>{
  if(!ident(s.id)||!ident(s.project_id)||!ident(clip)||!monitorInt(s.revision,1,Number.MAX_SAFE_INTEGER)||s.state!=='ready'||!s.active||!s.layout?.preview||!monitorInt(position,0,s.layout.total-1)||!monitorInt(values.x,-100,100)||!monitorInt(values.y,-100,100)||!monitorInt(values.scale,25,200)||values.rotation!==undefined&&!monitorInt(values.rotation,0,359))throw new ApiError(400,'Aperçu de geste indisponible.');
  const r=await (io.fetcher??globalThis.fetch)(root+'/native-monitor/'+s.id+'/preview',{method:'POST',credentials:'same-origin',cache:'no-store',redirect:'error',signal:io.signal,headers:{Accept:'application/octet-stream','Content-Type':'application/json','X-AI-Studio':'1'},body:JSON.stringify({position,expected_revision:s.revision,clip,values:{x:values.x,y:values.y,scale:values.scale,...(values.rotation!==undefined?{rotation:values.rotation}:{})}})});
  return readNativeRGB(r,s,position,null,true);
 }
-async function readNativeRGB(r:Response,s:MonitorSession,position:number,serial:number|null,preview=false):Promise<NativeFrame>{
+async function readNativeRGB(r:Response,s:MonitorSession,position:number,serial:number|null,preview=false,target?:Uint8Array<ArrayBuffer>,headersMs?:number):Promise<NativeFrame>{
  const {width,height}=s.layout!,size=width*height*3;
  const invalid=()=>new ApiError(502,'Contrat RGB inattendu.');
  try{
@@ -170,24 +180,28 @@ async function readNativeRGB(r:Response,s:MonitorSession,position:number,serial:
   const decoded=r.headers.get('X-Studio-Serial');
   if(!decoded||!/^[1-9][0-9]{0,15}$/.test(decoded)||!monitorInt(Number(decoded),1,Number.MAX_SAFE_INTEGER)||serial!==null&&decoded!==String(serial))throw invalid();
   if(Object.entries(expected).some(([k,v])=>r.headers.get(k)!==v)||r.headers.has('Content-Encoding')||!r.body)throw invalid();
-  const rgb=new Uint8Array(size),reader=r.body.getReader();
-  let offset=0;
+  const timingKeys=['X-Studio-Decode-Us','X-Studio-IPC-Us','X-Studio-Server-Us'] as const;
+  const times=timingKeys.map(k=>r.headers.get(k));
+  let timing:NativeTiming|undefined;
+  if(!times.every(x=>x===null)){
+   if(times.some(x=>x===null||!/^[0-9]{1,9}$/.test(x)||!monitorInt(Number(x),0,30000000)))throw invalid();
+   const [decodeUs,ipcUs,serverUs]=times.map(Number);
+   if(decodeUs+ipcUs>serverUs)throw invalid();
+   timing={decodeUs,ipcUs,serverUs};
+  }
+  const rgb=target??new Uint8Array(size),bodyStarted=performance.now(),reader=r.body.getReader();
+  let offset=0,ended=false;
   try{
    for(;;){
     const {done,value}=await reader.read();
-    if(done)break;
+    if(done){ended=true;break;}
     if(offset+value.length>size)throw invalid();
     rgb.set(value,offset);offset+=value.length;
    }
    if(offset!==size)throw invalid();
-  }finally{await reader.cancel().catch(()=>{});reader.releaseLock();}
-  const timingKeys=['X-Studio-Decode-Us','X-Studio-IPC-Us','X-Studio-Server-Us'] as const;
-  const times=timingKeys.map(k=>r.headers.get(k));
-  if(times.every(x=>x===null))return {width,height,rgb};
-  if(times.some(x=>x===null||!/^[0-9]{1,9}$/.test(x)||!monitorInt(Number(x),0,30000000)))throw invalid();
-  const [decodeUs,ipcUs,serverUs]=times.map(Number);
-  if(decodeUs+ipcUs>serverUs)throw invalid();
-  return {width,height,rgb,timing:{decodeUs,ipcUs,serverUs}};
+  }finally{if(!ended)await reader.cancel().catch(()=>{});reader.releaseLock();}
+  const clientTiming=headersMs===undefined?undefined:{headersMs,bodyMs:performance.now()-bodyStarted};
+  return {width,height,rgb,...(timing?{timing}:{}),...(clientTiming?{clientTiming}:{})};
  }catch(e){if(!r.bodyUsed)await r.body?.cancel().catch(()=>{});throw e;}
 }
 export function nativeFrameRGBA(frame:NativeFrame,target?:Uint8ClampedArray<ArrayBuffer>):Uint8ClampedArray<ArrayBuffer>{

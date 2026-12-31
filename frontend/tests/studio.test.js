@@ -85,7 +85,8 @@ test('lecture MLT : requête binaire unique, position et révision contrôlées'
  const rgb=new Uint8Array([255,0,0,0,128,255]),headers={'Content-Type':'application/octet-stream','Content-Length':'6','X-Studio-Session':s.id,'X-Studio-Project':id,'X-Studio-Revision':'4','X-Studio-Serial':'8','X-Studio-Position':'12','X-Studio-Width':'2','X-Studio-Height':'1'};
  let calls=0;
  const frame=await sampleNativeFrame(s,12,{fetcher:async(url,o)=>{calls++;assert.equal(url,'/api/studio-edit/native-monitor/'+s.id+'/sample');assert.equal(o.method,'POST');assert.equal(o.headers['X-AI-Studio'],'1');assert.equal(o.credentials,'same-origin');assert.equal(o.cache,'no-store');assert.deepEqual(JSON.parse(o.body),{position:12,expected_revision:4});return new Response(rgb,{headers});}});
- assert.equal(calls,1);assert.deepEqual(frame,{width:2,height:1,rgb});
+ assert.equal(calls,1);assert.deepEqual({width:frame.width,height:frame.height,rgb:frame.rgb},{width:2,height:1,rgb});
+ assert.ok(frame.clientTiming.headersMs>=0&&frame.clientTiming.bodyMs>=0);
  for(const bad of [{...headers,'X-Studio-Serial':'0'},{...headers,'X-Studio-Serial':'9999999999999999'},{...headers,'X-Studio-Position':'11'},{...headers,'X-Studio-Revision':'5'}]){
   await assert.rejects(sampleNativeFrame(s,12,{fetcher:async()=>new Response(rgb,{headers:bad})}),ApiError);
  }
@@ -118,4 +119,29 @@ test('mixage PCM : contrat session, taille exacte, silence explicite',async()=>{
  }
  for(const raw of [pcm.slice(0,-1),new Uint8Array(6401)])await assert.rejects(getNativePCM(s,{fetcher:async()=>new Response(raw,{headers})}),ApiError);
  await assert.rejects(getNativePCM({...s,state:'stale'},{fetcher:async()=>{throw Error('appel interdit');}}),ApiError);
+});
+
+test('tampon RGB emprunté : copie exacte, protection concurrente, refus sans peinture',async()=>{
+ const s={id:'e'.repeat(32),project_id:id,revision:4,state:'ready',message:'',layout:{width:2,height:1,fps_num:30,fps_den:1,total:30},target:null,delivered:null,frame_serial:null,active:true,blocked:false};
+ const rgb=new Uint8Array([255,0,0,0,128,255]),target=new Uint8Array(6);
+ const headers={'Content-Type':'application/octet-stream','Content-Length':'6','X-Studio-Session':s.id,'X-Studio-Project':id,'X-Studio-Revision':'4','X-Studio-Serial':'8','X-Studio-Position':'12','X-Studio-Width':'2','X-Studio-Height':'1'};
+ const chunks=()=>new Response(new ReadableStream({start(c){c.enqueue(rgb.slice(0,2));c.enqueue(rgb.slice(2));c.close();}}),{headers});
+ let resolve;
+ const pending=sampleNativeFrame(s,12,{fetcher:()=>new Promise(r=>{resolve=r;})},target);
+ await assert.rejects(sampleNativeFrame(s,12,{fetcher:async()=>{throw Error('appel interdit');}},new Uint8Array(target.buffer)),ApiError);
+ resolve(chunks());const frame=await pending;
+ assert.equal(frame.rgb,target);assert.deepEqual(target,rgb);
+ assert.ok(frame.clientTiming.headersMs>=0&&frame.clientTiming.bodyMs>=0);
+ for(const bad of [new Uint8Array(5),new Uint8Array(7).subarray(1)]){
+  await assert.rejects(sampleNativeFrame(s,12,{fetcher:async()=>{throw Error('appel interdit');}},bad),ApiError);
+ }
+ for(const bad of [{...headers,'X-Studio-Revision':'5'},{...headers,'X-Studio-Decode-Us':'1'}]){
+  target.fill(42);await assert.rejects(sampleNativeFrame(s,12,{fetcher:async()=>new Response(rgb,{headers:bad})},target),ApiError);
+  assert.deepEqual([...target],[42,42,42,42,42,42]);
+ }
+ for(const data of [rgb.slice(0,5),new Uint8Array(7)]){
+  await assert.rejects(sampleNativeFrame(s,12,{fetcher:async()=>new Response(data,{headers})},target),ApiError);
+  assert.equal((await sampleNativeFrame(s,12,{fetcher:async()=>chunks()},target)).rgb,target);
+  assert.deepEqual(target,rgb);
+ }
 });

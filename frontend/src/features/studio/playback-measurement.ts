@@ -7,7 +7,7 @@ export function latency(values:number[]){
  return {samples:n,median_ms:round((sorted[Math.floor((n-1)/2)]+sorted[Math.floor(n/2)])/2),p95_ms:round(sorted[Math.ceil(.95*n)-1]),max_ms:round(sorted[n-1])};
 }
 type NativeSample={decodeUs:number;ipcUs:number;serverUs:number};
-type FrameSample={position:number;httpMs:number;paintMs:number;audioPosition?:number;native?:NativeSample};
+type FrameSample={position:number;httpMs:number;paintMs:number;audioPosition?:number;native?:NativeSample;client?:{headersMs:number;bodyMs:number}};
 type Span={start:number;end:number};
 type LayerTrack={hidden:boolean;type:string;clips:readonly {start:number;duration:number}[]};
 export function visualSpans(tracks:readonly LayerTrack[]):Span[]{
@@ -23,8 +23,14 @@ class TimingBucket{
  private server:number[]=[];
  private serverOther:number[]=[];
  private httpOther:number[]=[];
+ private headers:number[]=[];
+ private body:number[]=[];
+ private headersOther:number[]=[];
  record(s:FrameSample){
   this.http.push(s.httpMs);this.paint.push(s.paintMs);this.total.push(s.httpMs+s.paintMs);
+  const client=s.client;
+  const measured=!!client&&[client.headersMs,client.bodyMs].every(v=>Number.isFinite(v)&&v>=0);
+  if(measured){this.headers.push(client.headersMs);this.body.push(client.bodyMs);}
   const t=s.native;
   if(!t||![t.decodeUs,t.ipcUs,t.serverUs].every(v=>Number.isSafeInteger(v)&&v>=0&&v<=30000000)||t.decodeUs+t.ipcUs>t.serverUs)return;
   this.decode.push(t.decodeUs/1000);this.ipc.push(t.ipcUs/1000);this.server.push(t.serverUs/1000);
@@ -32,9 +38,11 @@ class TimingBucket{
   // Reste de la requête mesurée côté client, pas un temps réseau isolé.
   // Garder le signe : les horloges/arrondis indépendants peuvent diverger.
   this.httpOther.push(s.httpMs-t.serverUs/1000);
+  if(measured)this.headersOther.push(client.headersMs-t.serverUs/1000);
  }
  report(){
   return {http:latency(this.http),canvas:latency(this.paint),request_plus_canvas:latency(this.total),
+   client:{timed_frames:this.headers.length,fetch_to_headers:latency(this.headers),body_read_and_copy:latency(this.body),headers_minus_server:latency(this.headersOther)},
    native:{timed_frames:this.decode.length,missing_frames:this.http.length-this.decode.length,
     mlt_decode:latency(this.decode),ipc:latency(this.ipc),server_inclusive:latency(this.server),
     server_minus_decode_ipc:latency(this.serverOther),http_minus_server:latency(this.httpOther)}};

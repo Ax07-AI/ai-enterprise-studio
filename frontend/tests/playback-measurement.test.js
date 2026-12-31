@@ -74,3 +74,17 @@ test('mesures bornées globalement même avec plusieurs couches',()=>{
  assert.equal(r.native.mlt_decode,null);
  assert.equal(r.by_visual_layers.reduce((n,x)=>n+x.http.samples,0),20000);
 });
+
+test('chronométrage client : en-têtes, lecture RGB, écart signé et couverture',()=>{
+ const m=new FrameTimingMeasurement();
+ m.record({position:0,httpMs:12,paintMs:1,native:{decodeUs:4000,ipcUs:1000,serverUs:8000},client:{headersMs:9,bodyMs:2}});
+ m.record({position:1,httpMs:10,paintMs:1,native:{decodeUs:2000,ipcUs:1000,serverUs:6000},client:{headersMs:5,bodyMs:4}});
+ m.record({position:2,httpMs:15,paintMs:1,client:{headersMs:10,bodyMs:3}});
+ m.record({position:3,httpMs:8,paintMs:1});
+ const r=m.report();
+ assert.equal(r.client.timed_frames,3);
+ assert.equal(r.client.fetch_to_headers.median_ms,9);
+ assert.equal(r.client.body_read_and_copy.median_ms,3);
+ assert.equal(r.client.headers_minus_server.samples,2);
+ assert.equal(r.client.headers_minus_server.median_ms,0);
+});
