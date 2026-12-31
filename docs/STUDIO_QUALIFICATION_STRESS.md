@@ -135,3 +135,51 @@ Sept tests ciblés JavaScript ont été exécutés localement avec Node 24
 et réussis ; build complet React et recette réelle à confirmer sur
 le poste Windows, sans lancement de CI. Refaire le même stress test
 `--stress` après rebuild React et transmettre le rapport complet.
+
+
+## Mesure instrumentée Windows (après 89c56a8)
+
+Rapport propriétaire : révision 2, 960 × 540, 900 images à 30 i/s,
+PCM 1 440 000 échantillons par canal. Lecture complète de 0 à 899
+en 30055 ms, 858 peintures, 41 sauts, 28,5 appels canvas/s,
+retard vidéo max 2 images. Les 858 images mesurées ont fourni les
+trois en-têtes natifs (aucun manquant).
+
+| Temps (ms) | Médiane | P95 | Maximum |
+|---|---:|---:|---:|
+| Décodage MLT | 9,974 | 19,58 | 38,349 |
+| IPC | 0,455 | 0,636 | 6,434 |
+| Serveur inclusif | 16,32 | 26,042 | 53,732 |
+| Résidu serveur hors décodage/IPC | 5,381 | 6,591 | 43,952 |
+| Écart HTTP client - serveur | 13,117 | 16,238 | 22,045 |
+| HTTP complet | 30 | 39,9 | 67,8 |
+| Canvas | 1,3 | 1,5 | 2,6 |
+| Requête + canvas | 31,4 | 41,3 | 69,1 |
+
+| Clips visuels actifs | Images | MLT médiane/P95 | HTTP moins serveur médiane | Total médiane/P95 |
+|---:|---:|---:|---:|---:|
+| 1 | 567 | 9,426/12,273 | 13,127 | 30,2/35,5 |
+| 2 | 218 | 14,55/18,325 | 13,091 | 35,5/41,5 |
+| 3 | 73 | 19,163/23,704 | 13,126 | 40,5/45,5 |
+
+Le coût MLT croît avec le nombre de clips actifs, tandis que le
+résidu HTTP-client/serveur demeure proche de 13 ms. Cette différence
+inclut livraison RGB et client ; elle ne permet pas de désigner
+isolément le réseau ou une copie mémoire. Ne pas additionner des
+statistiques marginales. Avec un budget de 33,33 ms, même une couche
+dépasse le budget au P95. Le second essai a moins de sauts que le
+premier (41 contre 61), sans optimisation du chemin de rendu :
+variabilité de mesure, pas de gain causal démontré.
+
+Scrub scripté interrompu (status=cancelled, 5/10 cibles) : médiane
+59,4 ms, P95/max 79,5 ms sur 5 cibles seulement, 9 images
+instrumentées ; ne pas assimiler à une recette complète réussie.
+Relancer sans interaction, garder le rapport complet.
+Temps de préparation et consommation CPU/RAM non fournis.
+
+Priorité proposée : mesurer/diminuer le résidu du transport RGB HTTP
+et du client à travers des changements bornés et comparés, puis
+optimiser la composition MLT si nécessaire. Conserver les
+autorisations, contrôles de révision et intégrité des images ; aucun
+changement de résolution ni de qualité. Qualification E1 réelle
+toujours ouverte.
