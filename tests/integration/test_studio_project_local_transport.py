@@ -709,6 +709,53 @@ class NativeProjectTransportTest(ServerBase):
             self.assertEqual(raw,bytes((255,20,0))*(960*540))
             self.assertEqual(fetch_frame(serial)[0],409)
             serial=int(meta["X-Studio-Serial"])
+            # RGB 2 : opt-in, même socket, puis autorisation rejouée et fermeture.
+            self.srv.native_rgb_keepalive=True
+            self.srv.native_rgb_keepalive_stats={"persistent_responses":0,"reused_responses":0}
+            conn=http.client.HTTPConnection("127.0.0.1",self.port,timeout=10)
+            def on_connection(position,extra=None):
+                conn.request("POST",path+"/"+sid+"/sample",
+                             json.dumps({**sample_body,"position":position}),
+                             {**headers,"Content-Type":"application/json",**(extra or {})})
+                response=conn.getresponse()
+                return response,response.read()
+            try:
+                first,raw=on_connection(21)
+                sock=conn.sock
+                self.assertIsNotNone(sock)
+                self.assertEqual(first.version,11)
+                self.assertEqual(first.getheader("Connection"),"keep-alive")
+                self.assertEqual(raw,bytes((255,21,0))*(960*540))
+                second,raw=on_connection(22)
+                self.assertIs(conn.sock,sock)
+                self.assertEqual(second.status,200)
+                self.assertEqual(raw,bytes((255,22,0))*(960*540))
+                self.assertEqual(self.srv.native_rgb_keepalive_stats,
+                                 {"persistent_responses":2,"reused_responses":1})
+                denied,_=on_connection(23,{"Cookie":""})
+                self.assertEqual(denied.status,401)
+                self.assertTrue(denied.will_close)
+                self.assertIsNone(conn.sock)
+                closed,_=on_connection(24,{"Connection":"close"})
+                self.assertEqual(closed.status,200)
+                self.assertEqual(closed.version,10)
+                self.assertTrue(closed.will_close)
+                # Une route de contrôle sur un socket précédemment réutilisable
+                # conserve HTTP/1.0, les contrôles communs et ferme le socket.
+                first,_=on_connection(25)
+                self.assertEqual(first.version,11)
+                conn.request("GET",path,headers=headers)
+                other=conn.getresponse()
+                other.read()
+                self.assertEqual(other.status,200)
+                self.assertEqual(other.version,10)
+                self.assertTrue(other.will_close)
+                self.assertIsNone(conn.sock)
+                self.assertEqual(fetch_frame(int(first.getheader("X-Studio-Serial")))[0],200)
+                serial=int(first.getheader("X-Studio-Serial"))
+            finally:
+                conn.close()
+                self.srv.native_rgb_keepalive=False
             self.assertEqual(store.get(p["id"]),p)
             changed=deepcopy(doc)
             changed["name"]="Révision suivante"

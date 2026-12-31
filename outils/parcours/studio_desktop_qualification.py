@@ -14,6 +14,7 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port",type=int,default=18766)
     parser.add_argument("--stress",action="store_true",help="Montage de 30 secondes, superpositions et automations")
+    parser.add_argument("--keepalive-rgb",action="store_true",help="Expérience HTTP persistante pour les samples RGB uniquement")
     args=parser.parse_args()
     from ai_studio.studio import desktop_launch
     # Pas de .env réel, ni clés fournisseur héritées de l'environnement.
@@ -28,12 +29,19 @@ def main():
     def emit(message):
         print(message,flush=True)
     def start(cfg,port,_browser):
-        return serve_in_thread(cfg,port)
+        server=serve_in_thread(cfg,port)
+        if args.keepalive_rgb:
+            server.native_rgb_keepalive=True
+            server.native_rgb_keepalive_stats={"persistent_responses":0,"reused_responses":0}
+            emit("RGB 2 expérimental : connexions persistantes activées sur sample uniquement.")
+        return server
     def stop(server):
         try:
             server.shutdown()
         finally:
             server.server_close()
+            if args.keepalive_rgb:
+                emit(f"RGB 2 : {server.native_rgb_keepalive_stats}")
     with tempfile.TemporaryDirectory(prefix="hq-studio-qualification-") as directory:
         cfg=load_config(Path(directory))
         cfg.data["security"]["daily_review"]=False

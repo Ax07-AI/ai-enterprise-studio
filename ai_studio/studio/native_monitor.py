@@ -19,6 +19,7 @@ from .models import require, fields, integer, ident, Conflict, StudioError
 from .native_projects import monitor_snapshot, media_manifest
 from .project_local_transport import ProjectSession
 from .proxy_cache import ProxyCache
+from .rgb_keepalive import sample_keepalive
 
 LOCK=Lock()
 FRAME_SLOT=BoundedSemaphore(1)
@@ -282,33 +283,41 @@ def serve_audio(handler,store,sid,revision):
         AUDIO_SLOT.release()
 
 
-def _send_rgb(handler,raw,metadata,timing=None,*,preview=False):
+def _send_rgb(handler,raw,metadata,timing=None,*,preview=False,sampled=False):
     # Hors verrou : un client lent ne bloque ni seek ni fermeture.
     # Le client vérifie les métadonnées et ignore toute réponse devenue obsolète.
     handler.connection.settimeout(10)
     try:
-        handler.send_response(200)
-        for k,v in (("Content-Type","application/octet-stream"),
-                    ("Content-Length",str(len(raw))),
-                    ("Cache-Control","private, no-store"),
-                    ("Cross-Origin-Resource-Policy","same-origin"),
-                    ("X-Content-Type-Options","nosniff"),
-                    ("X-Frame-Options","DENY"),
-                    ("Content-Security-Policy","default-src 'none'; sandbox"),
-                    ("X-Studio-Session",metadata[0]),("X-Studio-Project",metadata[1]),
-                    ("X-Studio-Revision",str(metadata[2])),("X-Studio-Serial",str(metadata[3])),
-                    ("X-Studio-Position",str(metadata[4])),("X-Studio-Width",str(metadata[5])),
-                    ("X-Studio-Height",str(metadata[6]))):
-            handler.send_header(k,v)
-        if preview:
-            handler.send_header("X-Studio-Preview","1")
-        if timing is not None:
-            for k,v in zip(("X-Studio-Decode-Us","X-Studio-IPC-Us","X-Studio-Server-Us"),timing):
-                handler.send_header(k,str(v))
-        handler.end_headers()
-        handler.wfile.write(raw)
+        with sample_keepalive(handler, sampled, metadata[0]):
+            _write_rgb(handler,raw,metadata,timing,preview)
     except OSError:
         handler.close_connection=True
+
+
+def _write_rgb(handler,raw,metadata,timing,preview):
+    handler.send_response(200)
+    if handler.protocol_version == "HTTP/1.1":
+        handler.send_header("Connection", "keep-alive")
+        handler.close_connection = True
+    for k,v in (("Content-Type","application/octet-stream"),
+                ("Content-Length",str(len(raw))),
+                ("Cache-Control","private, no-store"),
+                ("Cross-Origin-Resource-Policy","same-origin"),
+                ("X-Content-Type-Options","nosniff"),
+                ("X-Frame-Options","DENY"),
+                ("Content-Security-Policy","default-src 'none'; sandbox"),
+                ("X-Studio-Session",metadata[0]),("X-Studio-Project",metadata[1]),
+                ("X-Studio-Revision",str(metadata[2])),("X-Studio-Serial",str(metadata[3])),
+                ("X-Studio-Position",str(metadata[4])),("X-Studio-Width",str(metadata[5])),
+                ("X-Studio-Height",str(metadata[6]))):
+        handler.send_header(k,v)
+    if preview:
+        handler.send_header("X-Studio-Preview","1")
+    if timing is not None:
+        for k,v in zip(("X-Studio-Decode-Us","X-Studio-IPC-Us","X-Studio-Server-Us"),timing):
+            handler.send_header(k,str(v))
+    handler.end_headers()
+    handler.wfile.write(raw)
 
 
 def sample(handler,store,sid,data):
@@ -371,7 +380,7 @@ def sample(handler,store,sid,data):
                 timing=current.box.timing if current.box.result is result else None
         if timing is not None:
             timing=(*timing,(time.monotonic_ns()-start_ns)//1000)
-        return _send_rgb(handler,raw,metadata,timing)
+        return _send_rgb(handler,raw,metadata,timing,sampled=True)
     finally:
         FRAME_SLOT.release()
 

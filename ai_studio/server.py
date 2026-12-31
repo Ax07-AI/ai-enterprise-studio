@@ -394,6 +394,10 @@ def make_handler(cfg, demo_path=None, *, creative_demo=False):
         def parse_request(self):
             if not super().parse_request():
                 return False
+            if getattr(self, "_rgb_idle", False):
+                # Le délai court RGB ne concerne que l'attente de la prochaine requête.
+                self._rgb_idle = False
+                self.connection.settimeout(self.timeout)
             # Le budget d'en-têtes n'est pas réinitialisé entre les lignes.
             # Le budget du corps est indépendant, jamais renouvelé par chunk.
             path = self.path.partition("?")[0].rstrip("/")

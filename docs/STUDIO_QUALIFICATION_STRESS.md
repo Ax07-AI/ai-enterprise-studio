@@ -271,3 +271,43 @@ chronométrées ; corps médiane/P95 1,2/1,6 ms. La recette de
 scrubbing satisfait le seuil sur cet essai, la fluidité de
 lecture reste à consolider. Pas de mesure CPU/RAM ni temps de
 préparation, pas de sortie physique ni export E1 réel.
+
+
+## RGB 2 — expérience de connexion HTTP persistante
+
+Uniquement dans le lanceur de qualification sur profil éphémère, option
+`--keepalive-rgb` (désactivée par défaut) :
+
+```bash
+cd "/c/Users/xavie/OneDrive/Bureau/Claude AI Entreprise v-gpt/Command-HQ-V2"
+python -I outils/parcours/studio_desktop_qualification.py --stress --keepalive-rgb --port 18766
+```
+
+Aucun changement global de protocole : seule une réponse 200 de la route
+canonique POST native-monitor/<session>/sample, après lecture complète
+du JSON et contrôles propriétaire/révision/intégrité, peut annoncer
+HTTP/1.1 + Connection: keep-alive. Pas de persistance sur preview, PCM,
+frame historique, erreurs ni autres routes. Refus de la persistance si
+framing ambigu, Connection: close, Expect, Upgrade ou Transfer-Encoding.
+Le socket n'est réutilisable qu'après écriture réussie ; fermeture sur
+erreur, inactivité de 3 secondes ou au plus tard à la 128e image.
+Le prochain appel repasse par les contrôles HTTP existants, et restaure
+le délai normal une fois ses en-têtes lus. Pas de modification de qualité,
+de résolution, du frontend ni du protocole MLT/IPC.
+
+À la fermeture de l'application, le lanceur affiche deux compteurs
+`persistent_responses` et `reused_responses` (réponses persistantes
+envoyées, dont celles sur une connexion ayant déjà servi un sample
+persistant). Ce ne sont ni des mesures du réseau ni des garanties de
+réutilisation par WebView2. La réponse finale qui ferme une connexion
+n'est pas comptée. Vérifier que le second compteur est significatif
+avant d'interpréter la comparaison.
+
+Tests isolés Python : 6/6, dont une vraie connexion HTTP locale réutilisée
+et fermée sur une autre route. Test d'intégration propriétaire ajouté
+au scénario simulateur de moniteur (à exécuter sur checkout complet).
+Syntaxe Python vérifiée ; recette Desktop/MLT/WebView2 non exécutée ici.
+Comparer le même stress de 900 images à la référence RGB 1, notamment
+images sautées, P95 de requête + canvas et résidu en-têtes-serveur ;
+refaire aussi les 10 scrubs. Aucun gain anticipé n'est validé sans
+mesure Windows. Ne pas déclencher de CI.
