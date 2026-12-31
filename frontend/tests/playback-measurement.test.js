@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {latency,PlaybackMeasurement,ScrubMeasurement} from '../src/features/studio/playback-measurement.ts';
+import {latency,PlaybackMeasurement,ScrubMeasurement,FrameTimingMeasurement,visualSpans} from '../src/features/studio/playback-measurement.ts';
 test('latences médiane paire, P95 nearest rank, absence de données',()=>{
  assert.equal(latency([]),null);
  assert.deepEqual(latency([4,1,3,2]),{samples:4,median_ms:2.5,p95_ms:4,max_ms:4});
@@ -30,4 +30,47 @@ test('scrub : seule la cible finale stabilisée compte, annulation et reset',()=
  m.release(30,30,125);assert.equal(m.report().median_ms,10);
  m.release(40,30,130);m.cancel();assert.equal(m.painted(40,140),false);
  m.reset();assert.equal(m.report(),null);
+});
+
+test('native : agrégation des durées imbriquées par image, absence et résidu signé',()=>{
+ const m=new PlaybackMeasurement(0,false,0);
+ m.record({position:0,httpMs:12,paintMs:1,native:{decodeUs:4000,ipcUs:2000,serverUs:9000}});
+ m.record({position:1,httpMs:9,paintMs:2,native:{decodeUs:6000,ipcUs:1000,serverUs:10000}});
+ m.record({position:2,httpMs:13,paintMs:1});
+ m.record({position:3,httpMs:13,paintMs:1,native:{decodeUs:9000,ipcUs:4000,serverUs:10000}});
+ m.record({position:3,httpMs:500,paintMs:1,native:{decodeUs:1,ipcUs:1,serverUs:2}});
+ const r=m.finish(100,'end');
+ assert.equal(r.http.samples,4);
+ assert.equal(r.native.timed_frames,2);
+ assert.equal(r.native.missing_frames,2);
+ assert.equal(r.native.mlt_decode.median_ms,5);
+ assert.equal(r.native.ipc.median_ms,1.5);
+ assert.equal(r.native.server_inclusive.median_ms,9.5);
+ assert.equal(r.native.server_minus_decode_ipc.median_ms,3);
+ assert.equal(r.native.http_minus_server.median_ms,1);
+ assert.equal(r.native.http_minus_server.max_ms,3);
+});
+test('groupement : clips visuels actifs [début, fin), pistes cachées/audio ignorées',()=>{
+ const spans=visualSpans([
+  {type:'video',hidden:false,clips:[{start:10,duration:20}]},
+  {type:'overlay',hidden:false,clips:[{start:20,duration:10}]},
+  {type:'audio',hidden:false,clips:[{start:0,duration:100}]},
+  {type:'image',hidden:true,clips:[{start:0,duration:100}]}
+ ]);
+ const m=new FrameTimingMeasurement(spans,10);
+ for(const position of [0,1,2,3,2]){
+  m.record({position,httpMs:position+10,paintMs:2,native:{decodeUs:1000,ipcUs:1000,serverUs:4000}});
+ }
+ const r=m.report();
+ assert.deepEqual(r.by_visual_layers.map(x=>[x.active_visual_clips,x.http.samples]),[[0,2],[1,1],[2,2]]);
+ assert.equal(r.by_visual_layers[2].native.mlt_decode.samples,2);
+ assert.equal(r.http.samples,5);
+});
+test('mesures bornées globalement même avec plusieurs couches',()=>{
+ const m=new FrameTimingMeasurement([{start:0,end:1}],1);
+ for(let i=0;i<20005;i++)m.record({position:i%2,httpMs:1,paintMs:1});
+ const r=m.report();
+ assert.equal(r.http.samples,20000);
+ assert.equal(r.native.mlt_decode,null);
+ assert.equal(r.by_visual_layers.reduce((n,x)=>n+x.http.samples,0),20000);
 });

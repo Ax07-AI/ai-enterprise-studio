@@ -2,18 +2,18 @@ import {useCallback,useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {Pause,Play,SkipBack,SkipForward,StepBack,StepForward,Volume2,VolumeX} from 'lucide-react';
 import {Button} from '@/components/ui/button';
 import {sampleNativeFrame,previewNativeFrame,nativeFrameRGBA,getNativePCM,type MonitorSession,type NativeTiming} from '@/api/studio';
-import {TICKS} from './model';
+import {TICKS,type Doc} from './model';
 import MonitorTransform,{type TransformControls} from './MonitorTransform';
 import {GestureQueue} from './gesture-queue';
 import type {Transform} from './monitor-transform';
 import {NativeClock,framePosition} from './native-clock';
 import {NativeAudio} from './native-audio';
 import {transportShortcut} from './montage-shortcuts';
-import {PlaybackMeasurement,ScrubMeasurement,type PlaybackReport} from './playback-measurement';
+import {PlaybackMeasurement,ScrubMeasurement,FrameTimingMeasurement,visualSpans,type PlaybackReport} from './playback-measurement';
 import {runScrubProbe,type ProbeState,type ScrubProbeReport} from './scrub-probe';
 
-export default function NativePlayback({session,suspended=false,projectRevision,pendingWrite,head,playing,setHead,setPlaying,scrubbing,setScrubbing,transformControls,snapEnabled,setSnapEnabled}:{
- session:MonitorSession;suspended?:boolean;projectRevision:number;pendingWrite:boolean;head:number;playing:boolean;setHead:(ticks:number)=>void;setPlaying:(value:boolean)=>void;scrubbing:boolean;setScrubbing:(value:boolean)=>void;transformControls?:TransformControls;snapEnabled:boolean;setSnapEnabled:(v:boolean)=>void;
+export default function NativePlayback({session,projectDocument,suspended=false,projectRevision,pendingWrite,head,playing,setHead,setPlaying,scrubbing,setScrubbing,transformControls,snapEnabled,setSnapEnabled}:{
+ session:MonitorSession;projectDocument:Doc;suspended?:boolean;projectRevision:number;pendingWrite:boolean;head:number;playing:boolean;setHead:(ticks:number)=>void;setPlaying:(value:boolean)=>void;scrubbing:boolean;setScrubbing:(value:boolean)=>void;transformControls?:TransformControls;snapEnabled:boolean;setSnapEnabled:(v:boolean)=>void;
 }){
  const {width,height,total,fps_num,fps_den}=session.layout!;
  const step=Math.round(TICKS*fps_den/fps_num);
@@ -34,6 +34,8 @@ export default function NativePlayback({session,suspended=false,projectRevision,
  const previousScrubbing=useRef(false),paintedRef=useRef<number|null>(null);
  const probe=useRef<AbortController|null>(null),draws=useRef(0);
  const committed=useRef({position,scrubbing,playing});
+ const probeTimings=useRef<FrameTimingMeasurement|null>(null);
+ const [probeFrameReport,setProbeFrameReport]=useState<ReturnType<FrameTimingMeasurement['report']>|null>(null);
  const [probeRunning,setProbeRunning]=useState(false),[probeReport,setProbeReport]=useState<ScrubProbeReport|null>(null);
  function finishMeasurement(now:number){const run=measurement.current;if(!run)return;measurement.current=null;setReport(run.finish(now,reason.current));}
  const audio=useRef<NativeAudio|null>(null),pcm=useRef<{samples:number}|null>(null);
@@ -71,7 +73,7 @@ export default function NativePlayback({session,suspended=false,projectRevision,
   if(revisionChanged||resumed||suspended){
    clock.invalidate();paintedRef.current=null;startToken.current++;setStarting(false);setShown(null);
    scrubMetrics.cancel();audio.current?.stop();
-   if(probe.current){probe.current.abort();probe.current=null;setProbeRunning(false);setScrubbing(false);}
+   if(probe.current){probe.current.abort();probe.current=null;probeTimings.current=null;setProbeRunning(false);setScrubbing(false);}
    if(revisionChanged||resumed){halted.current=false;setError('');}
   }
   const now=performance.now();
@@ -84,13 +86,13 @@ export default function NativePlayback({session,suspended=false,projectRevision,
   if(playing&&!clock.playing){
    try{
     if(pcm.current?.samples){if(!audio.current)throw Error('Sortie audio non initialisée.');audio.current.start(position,fps_num,fps_den);}
-    reason.current='pause';measurement.current=new PlaybackMeasurement(position,paintedRef.current===position,now);setReport(null);
+    reason.current='pause';measurement.current=new PlaybackMeasurement(position,paintedRef.current===position,now,visualSpans(projectDocument.tracks),step);setReport(null);
     started.current=now;lag.current=0;setMaxLag(0);setStats({count:0,skipped:0,fps:0});
    }catch(e){audio.current?.stop();clock.update(position,false,now);setAudioError(e instanceof Error?e.message:'Démarrage audio impossible.');setPlaying(false);return;}
   }
   if(!playing)audio.current?.stop();
   clock.update(position,playing,now,scrubbing);
- },[clock,position,playing,session,fps_num,fps_den,setPlaying,scrubbing,suspended,setScrubbing]);
+ },[clock,position,playing,session,fps_num,fps_den,setPlaying,scrubbing,suspended,setScrubbing,projectDocument,step]);
  useEffect(()=>{
   let disposed=false,raf=0;
   const abort=new AbortController();
@@ -111,7 +113,7 @@ export default function NativePlayback({session,suspended=false,projectRevision,
     const audioPos=clock.playing&&pcm.current?.samples?audio.current!.position(fps_num,fps_den,total):undefined;
     const request=halted.current?null:clock.next(performance.now(),audioPos);
     if(request){
-     const requestStarted=performance.now();
+     const requestStarted=performance.now(),probeAtRequest=probe.current;
      const frame=await sampleNativeFrame(requestedSession,request.position,{signal:AbortSignal.any([abort.signal,AbortSignal.timeout(25000)])});
      const received=performance.now();
      if(disposed)return;
@@ -128,10 +130,13 @@ export default function NativePlayback({session,suspended=false,projectRevision,
       paintedRef.current=request.position;draws.current++;
       if(scrubMetrics.painted(request.position,drawn))setScrubReport(scrubMetrics.report());
       setShown(request.position);setConfirmedRevision(requestedSession.revision);
+      if(probeAtRequest&&probe.current===probeAtRequest&&!probeAtRequest.signal.aborted&&!clock.playing){
+       probeTimings.current?.record({position:request.position,httpMs:received-requestStarted,paintMs:drawn-drawStarted,native:frame.timing});
+      }
       if(clock.playing)setStats({count:clock.count,skipped:clock.skipped,fps:clock.count*1000/Math.max(1,drawn-started.current)});
       if(clock.playing){
        const audioPosition=pcm.current?.samples&&audio.current?audio.current.position(fps_num,fps_den,total):undefined;
-       measurement.current?.record({position:request.position,httpMs:received-requestStarted,paintMs:drawn-drawStarted,audioPosition});
+       measurement.current?.record({position:request.position,httpMs:received-requestStarted,paintMs:drawn-drawStarted,audioPosition,native:frame.timing});
        setHead(request.position*step);
        if(audioPosition!==undefined){
         lag.current=Math.max(lag.current,audioPosition-request.position);
@@ -197,12 +202,12 @@ export default function NativePlayback({session,suspended=false,projectRevision,
    window.removeEventListener('blur',cancelProbe);
    window.removeEventListener('pagehide',cancelProbe);
    document.removeEventListener('visibilitychange',visibility);
-   if(probe.current){probe.current.abort();probe.current=null;setScrubbing(false);}
+   if(probe.current){probe.current.abort();probe.current=null;probeTimings.current=null;setScrubbing(false);}
   };
  },[setScrubbing]);
  async function startProbe(){
   if(suspended||probe.current||playing||starting||scrubbing||halted.current||shown!==position||total<30||document.hidden)return;
-  const controller=new AbortController();probe.current=controller;setProbeRunning(true);setProbeReport(null);
+  const controller=new AbortController();probe.current=controller;probeTimings.current=new FrameTimingMeasurement(visualSpans(projectDocument.tracks),step);setProbeRunning(true);setProbeReport(null);setProbeFrameReport(null);
   scrubMetrics.cancel();
   const read=():ProbeState=>({...committed.current,painted:paintedRef.current,failed:halted.current,draws:draws.current});
   const result=await runScrubProbe(total,{
@@ -212,7 +217,7 @@ export default function NativePlayback({session,suspended=false,projectRevision,
    cancelled:()=>controller.signal.aborted||!mounted.current||document.hidden
   });
   if(probe.current!==controller||!mounted.current)return;
-  probe.current=null;previousScrubbing.current=false;
+  probe.current=null;setProbeFrameReport(probeTimings.current?.report()??null);probeTimings.current=null;previousScrubbing.current=false;
   if(!controller.signal.aborted)setScrubbing(false);
   setProbeReport(result);setProbeRunning(false);
  }
@@ -301,11 +306,11 @@ export default function NativePlayback({session,suspended=false,projectRevision,
   <details className="text-xs text-muted-foreground"><summary className="cursor-pointer">Mesures de qualification WebView2</summary>
    <div className="grid gap-2 pt-2">
     <p>Dernière lecture terminée et latence de stabilisation après relâchement du scrub. Mesures du canvas et de l’horloge audio de rendu, pas de l’écran ou du haut-parleur physique.</p>
-    <textarea aria-label="Rapport de qualification WebView2" readOnly rows={12} className="w-full font-mono border rounded p-2 text-xs" value={JSON.stringify({scope:'canvas calls + audio render clock; not physical output',revision:session.revision,width,height,total_frames:total,fps_num,fps_den,pcm_samples:pcm.current?.samples??null,transform_release_ms:transformLatency,playback:report,scrub_release:scrubReport,scripted_scrub:probeReport},null,2)}/>
+    <textarea aria-label="Rapport de qualification WebView2" readOnly rows={12} className="w-full font-mono border rounded p-2 text-xs" value={JSON.stringify({scope:'canvas calls + audio render clock; not physical output',revision:session.revision,width,height,total_frames:total,fps_num,fps_den,pcm_samples:pcm.current?.samples??null,transform_release_ms:transformLatency,playback:report,scrub_release:scrubReport,scripted_scrub:probeReport,scripted_scrub_frame_timings:probeFrameReport},null,2)}/>
     <div className="flex flex-wrap gap-2">
      <Button type="button" size="sm" variant="outline" disabled={probeRunning||playing||starting||scrubbing||!!error||shown!==position||total<30} onClick={()=>void startProbe()}>Mesurer 10 scrubs</Button>
      {probeRunning&&<Button type="button" size="sm" variant="outline" onClick={cancelProbe}>Interrompre</Button>}
-     <Button type="button" size="sm" variant="outline" disabled={probeRunning||playing||starting||scrubbing} onClick={()=>{setReport(null);scrubMetrics.reset();setScrubReport(null);setProbeReport(null);}}>Réinitialiser les mesures</Button>
+     <Button type="button" size="sm" variant="outline" disabled={probeRunning||playing||starting||scrubbing} onClick={()=>{setReport(null);scrubMetrics.reset();setScrubReport(null);setProbeReport(null);setProbeFrameReport(null);}}>Réinitialiser les mesures</Button>
     </div>
     <p role="status">{probeRunning?'Recette en cours : ne pas toucher à la souris ou au clavier.':probeReport?('Recette : '+probeReport.completed+'/10 images finales confirmées · '+(probeReport.status==='ok'?'terminée':probeReport.status==='cancelled'?'interrompue':'échec')+(probeReport.message?' · '+probeReport.message:'')):'Test de scrubbing scripté : déplacements et inversions, sans modifier le montage. Les mesures manuelles restent séparées.'}</p>
    </div>

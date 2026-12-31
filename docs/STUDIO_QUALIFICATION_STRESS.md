@@ -100,3 +100,38 @@ visibles ; répéter les recettes et mesurer les ressources avant
 de choisir une optimisation. Conserver les deux fixtures et ne
 pas abaisser la qualité ou supprimer des automations pour rendre
 le test artificiellement plus favorable.
+
+## Instrumentation de la fluidité (suite du lot 9)
+
+Le rapport WebView2 conserve les champs historiques et ajoute
+`playback.native`, `playback.by_visual_layers` et
+`scripted_scrub_frame_timings` pour les images effectivement peintes
+pendant la recette scriptée (y compris les images intermédiaires).
+Les mesures utilisent les trois en-têtes natifs déjà contrôlés, sans
+ajout de requête ni modification du transport, de MLT ou du PCM.
+Les latences médiane/P95/max sont calculées par échantillon :
+- mlt_decode : durée de décodage rapportée par le worker ;
+- ipc : intervalle IPC rapporté par le transport ;
+- server_inclusive : durée serveur totale jusqu'à l'envoi RGB,
+  incluant décodage et IPC ;
+- server_minus_decode_ipc : résidu serveur (pas un profil CPU) ;
+- http_minus_server : écart signé requête client complète moins
+  durée serveur, incluant la réponse RGB, le client et les différences
+  de mesure. Ce n'est pas une mesure réseau pure.
+
+Ne pas additionner des P95 séparés. Les en-têtes absents ne sont pas
+remplacés par des zéros ; timed_frames et missing_frames indiquent la
+couverture des échantillons. Les groupes active_visual_clips représentent
+les clips des pistes vidéo/image/overlay non masquées dont la position
+locale est comprise dans [début, fin), indépendamment de leur opacité.
+Ils ne mesurent pas le nombre de couches effectivement décodées par MLT.
+Limite globale de 20 000 images par rapport, pas de détail par image
+ni de chemin/ID média. Les compteurs de saut restent globaux.
+Le script scrubbing garde ses métriques de stabilisation habituelles ;
+les nouveaux chronométrages excluent les requêtes initiées avant le
+script ou peintes après son annulation.
+
+Sept tests ciblés JavaScript ont été exécutés localement avec Node 24
+et réussis ; build complet React et recette réelle à confirmer sur
+le poste Windows, sans lancement de CI. Refaire le même stress test
+`--stress` après rebuild React et transmettre le rapport complet.
