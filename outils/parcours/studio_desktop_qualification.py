@@ -15,6 +15,7 @@ def main():
     parser.add_argument("--port",type=int,default=18766)
     parser.add_argument("--stress",action="store_true",help="Montage de 30 secondes, superpositions et automations")
     parser.add_argument("--keepalive-rgb",action="store_true",help="Expérience HTTP persistante pour les samples RGB uniquement")
+    parser.add_argument("--prefetch-rgb",action="store_true",help="Expérience anticipation d’une image RGB pendant la lecture")
     args=parser.parse_args()
     from ai_studio.studio import desktop_launch
     # Pas de .env réel, ni clés fournisseur héritées de l'environnement.
@@ -34,6 +35,10 @@ def main():
             server.native_rgb_keepalive=True
             server.native_rgb_keepalive_stats={"persistent_responses":0,"reused_responses":0}
             emit("RGB 2 expérimental : connexions persistantes activées sur sample uniquement.")
+        if args.prefetch_rgb:
+            server.native_rgb_prefetch=True
+            server.native_rgb_prefetch_stats={"miss":0,"ready":0,"pending":0}
+            emit("RGB 3 expérimental : anticipation d'une seule image pendant la lecture.")
         return server
     def stop(server):
         try:
@@ -42,6 +47,8 @@ def main():
             server.server_close()
             if args.keepalive_rgb:
                 emit(f"RGB 2 : {server.native_rgb_keepalive_stats}")
+            if args.prefetch_rgb:
+                emit(f"RGB 3 : {server.native_rgb_prefetch_stats}")
     with tempfile.TemporaryDirectory(prefix="hq-studio-qualification-") as directory:
         cfg=load_config(Path(directory))
         cfg.data["security"]["daily_review"]=False

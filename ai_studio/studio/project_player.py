@@ -35,6 +35,8 @@ class Mailbox:
         self.message=""
         self.layout=None
         self.pending=None
+        self.prefetch_request=None
+        self.prefetch_result=None
         self.preview_pending=None
         self.preview_result=None
         self.result=None
@@ -59,6 +61,7 @@ class Mailbox:
             self.epoch+=1
             self.serial+=1
             self.pending=self.result=self.timing=self.preview_pending=self.preview_result=None
+            self.prefetch_request=self.prefetch_result=None
             self.update=(self.serial,updates)
             self.state="preparing"
             self.message="Actualisation des transformations…"
@@ -75,19 +78,53 @@ class Mailbox:
                 self.message=f"Graphe conservé · {self.update_count} actualisation(s)"
             self.changed.notify_all()
 
+    def _request_locked(self,pos,*,seek):
+        if self.state!="ready" or self.stop.is_set():
+            return None
+        require(type(pos) is int and 0<=pos<self.layout["total"],"Image hors timeline")
+        self.preview_pending=self.preview_result=None
+        if seek or self.prefetch_request is not None:
+            self.epoch+=1
+            self.result=self.timing=None
+        self.prefetch_request=self.prefetch_result=None
+        self.serial+=1
+        self.pending=(self.epoch,self.serial,pos)
+        self.changed.notify_all()
+        return self.pending
+
     def request(self,pos,*,seek=False):
-        with self.lock:
+        with self.changed:
+            request=self._request_locked(pos,seek=seek)
+            return request[0] if request is not None else None
+
+    def request_sample(self,pos,*,anticipate=False):
+        """Promouvoir une anticipation exacte, sinon invalider et demander normalement."""
+        with self.changed:
             if self.state!="ready" or self.stop.is_set():
-                return None
+                return None,None
             require(type(pos) is int and 0<=pos<self.layout["total"],"Image hors timeline")
-            self.preview_pending=self.preview_result=None
-            if seek:
-                self.epoch+=1
-                self.result=self.timing=None
+            request=self.prefetch_request
+            if anticipate and request is not None and request[0]==self.epoch and request[2]==pos:
+                cached=self.prefetch_result
+                self.prefetch_request=self.prefetch_result=None
+                self.result,self.timing=(cached if cached is not None else (None,None))
+                return request,"ready" if cached is not None else "pending"
+            request=self._request_locked(pos,seek=True)
+            return request,"miss" if anticipate and request is not None else None
+
+    def anticipate_next(self,result):
+        """Un seul slot spéculatif ; ne change ni cible ni résultat publié."""
+        with self.changed:
+            if (self.state!="ready" or self.stop.is_set() or self.result is not result
+                    or result[0]!=self.epoch or self.serial!=result[1]
+                    or self.pending is not None or self.prefetch_request is not None
+                    or result[2]+1>=self.layout["total"]):
+                return False
             self.serial+=1
-            self.pending=(self.epoch,self.serial,pos)
+            self.prefetch_request=(self.epoch,self.serial,result[2]+1)
+            self.pending=self.prefetch_request
             self.changed.notify_all()
-            return self.epoch
+            return True
 
     def request_preview(self,pos,override):
         """One transient request in flight, one replaceable slot, never a saved edit."""
@@ -99,6 +136,7 @@ class Mailbox:
             self.epoch+=1
             self.serial+=1
             self.pending=self.result=self.timing=self.preview_result=None
+            self.prefetch_request=self.prefetch_result=None
             self.preview_pending=(self.epoch,self.serial,pos,{"clip":cid,"values":values})
             self.changed.notify_all()
             return self.serial
@@ -117,8 +155,11 @@ class Mailbox:
     def deliver(self,request,raw,timing=None):
         with self.lock:
             if not self.stop.is_set() and self.state=="ready" and request[0]==self.epoch:
-                self.result=(*request,raw)
-                self.timing=timing
+                if request==self.prefetch_request:
+                    self.prefetch_result=((*request,raw),timing)
+                else:
+                    self.result=(*request,raw)
+                    self.timing=timing
                 self.changed.notify_all()
 
     def view(self):
@@ -133,6 +174,7 @@ class Mailbox:
         with self.lock:
             self.state,self.message=state,message
             self.pending=self.result=self.pcm=self.timing=self.update=self.preview_pending=self.preview_result=None
+            self.prefetch_request=self.prefetch_result=None
             self.changed.notify_all()
 
 

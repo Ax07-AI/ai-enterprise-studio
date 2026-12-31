@@ -756,6 +756,39 @@ class NativeProjectTransportTest(ServerBase):
             finally:
                 conn.close()
                 self.srv.native_rgb_keepalive=False
+            # Le worker simulé possède le même mailbox que le transport mémoire réel.
+            self.srv.native_rgb_prefetch=True
+            self.srv.native_rgb_prefetch_stats={"miss":0,"ready":0,"pending":0}
+            box=self.srv.native_monitor.box
+            previous_memory=box.memory
+            box.memory=True
+            try:
+                code,meta,raw=sample_frame({**sample_body,"position":10,"prefetch":True})
+                self.assertEqual(code,200)
+                self.assertEqual(meta["X-Studio-Prefetch"],"miss")
+                self.assertEqual(raw,bytes((255,10,0))*(960*540))
+                with box.changed:
+                    self.assertTrue(box.changed.wait_for(lambda:box.prefetch_result is not None,3))
+                    future=box.prefetch_request
+                self.assertEqual(get()["session"]["delivered"],10)
+                self.assertEqual(get()["session"]["target"],10)
+                self.assertEqual(fetch_frame(future[1])[0],409)
+                self.assertEqual(sample_frame({**sample_body,"position":11,"prefetch":True},{"Cookie":""})[0],401)
+                code,meta,raw=sample_frame({**sample_body,"position":11,"prefetch":True})
+                self.assertEqual(code,200)
+                self.assertEqual(meta["X-Studio-Prefetch"],"ready")
+                self.assertEqual(int(meta["X-Studio-Serial"]),future[1])
+                self.assertEqual(raw,bytes((255,11,0))*(960*540))
+                self.assertEqual(self.srv.native_rgb_prefetch_stats,{"miss":1,"ready":1,"pending":0})
+                code,meta,raw=sample_frame({**sample_body,"position":19})
+                self.assertEqual(code,200)
+                self.assertNotIn("X-Studio-Prefetch",meta)
+                self.assertEqual(raw,bytes((255,19,0))*(960*540))
+                serial=int(meta["X-Studio-Serial"])
+                self.assertEqual(sample_frame({**sample_body,"prefetch":1})[0],400)
+            finally:
+                box.memory=previous_memory
+                self.srv.native_rgb_prefetch=False
             self.assertEqual(store.get(p["id"]),p)
             changed=deepcopy(doc)
             changed["name"]="Révision suivante"

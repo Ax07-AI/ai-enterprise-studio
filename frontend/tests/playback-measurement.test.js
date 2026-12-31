@@ -88,3 +88,16 @@ test('chronométrage client : en-têtes, lecture RGB, écart signé et couvertur
  assert.equal(r.client.headers_minus_server.samples,2);
  assert.equal(r.client.headers_minus_server.median_ms,0);
 });
+
+test('RGB 3 : décodage anticipé hors intervalle HTTP, pas de soustraction invalide',()=>{
+ const m=new FrameTimingMeasurement();
+ m.record({position:0,httpMs:12,paintMs:1,native:{decodeUs:12000,ipcUs:1000,serverUs:4000,prefetch:'ready'},client:{headersMs:11,bodyMs:1}});
+ m.record({position:1,httpMs:15,paintMs:1,native:{decodeUs:10000,ipcUs:1000,serverUs:7000,prefetch:'pending'}});
+ m.record({position:2,httpMs:20,paintMs:1,native:{decodeUs:10000,ipcUs:1000,serverUs:15000,prefetch:'miss'}});
+ const r=m.report();
+ assert.deepEqual(r.native.prefetch,{ready:1,pending:1,miss:1});
+ assert.equal(r.native.timed_frames,3);
+ assert.equal(r.native.server_minus_decode_ipc.samples,1);
+ assert.equal(r.native.server_minus_decode_ipc.median_ms,4);
+ assert.equal(r.native.http_minus_server.samples,3);
+});

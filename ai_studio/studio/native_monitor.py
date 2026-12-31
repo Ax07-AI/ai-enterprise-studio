@@ -283,18 +283,18 @@ def serve_audio(handler,store,sid,revision):
         AUDIO_SLOT.release()
 
 
-def _send_rgb(handler,raw,metadata,timing=None,*,preview=False,sampled=False):
+def _send_rgb(handler,raw,metadata,timing=None,*,preview=False,sampled=False,prefetch=None):
     # Hors verrou : un client lent ne bloque ni seek ni fermeture.
     # Le client vérifie les métadonnées et ignore toute réponse devenue obsolète.
     handler.connection.settimeout(10)
     try:
         with sample_keepalive(handler, sampled, metadata[0]):
-            _write_rgb(handler,raw,metadata,timing,preview)
+            _write_rgb(handler,raw,metadata,timing,preview,prefetch)
     except OSError:
         handler.close_connection=True
 
 
-def _write_rgb(handler,raw,metadata,timing,preview):
+def _write_rgb(handler,raw,metadata,timing,preview,prefetch=None):
     handler.send_response(200)
     if handler.protocol_version == "HTTP/1.1":
         handler.send_header("Connection", "keep-alive")
@@ -313,6 +313,8 @@ def _write_rgb(handler,raw,metadata,timing,preview):
         handler.send_header(k,v)
     if preview:
         handler.send_header("X-Studio-Preview","1")
+    if prefetch is not None:
+        handler.send_header("X-Studio-Prefetch",prefetch)
     if timing is not None:
         for k,v in zip(("X-Studio-Decode-Us","X-Studio-IPC-Us","X-Studio-Server-Us"),timing):
             handler.send_header(k,str(v))
@@ -328,7 +330,8 @@ def sample(handler,store,sid,data):
     """
     start_ns=time.monotonic_ns()
     ident(sid)
-    fields(data,("position","expected_revision"))
+    fields(data,("position","expected_revision","prefetch") if "prefetch" in data else ("position","expected_revision"))
+    require(type(data.get("prefetch",False)) is bool,"Anticipation invalide")
     revision=integer(data["expected_revision"],1,2**53-1)
     if not FRAME_SLOT.acquire(blocking=False):
         return handler._send(503,{"error":"Décodage ou transfert déjà en cours"})
@@ -346,10 +349,10 @@ def sample(handler,store,sid,data):
             if state!="ready" or not current.alive() or current.box.stop.is_set():
                 raise Conflict("Moniteur non prêt")
             pos=integer(data["position"],0,layout["total"]-1)
-            epoch=current.box.request(pos,seek=True)
-            require(epoch is not None,"Moniteur non prêt")
-            with current.box.lock:
-                serial=current.box.serial
+            anticipate=bool(data.get("prefetch") and getattr(server,"native_rgb_prefetch",False) and current.box.memory)
+            request,prefetch=current.box.request_sample(pos,anticipate=anticipate)
+            require(request is not None,"Moniteur non prêt")
+            epoch,serial,pos=request
             current.target=pos
         deadline=time.monotonic()+SAMPLE_TIMEOUT
         while time.monotonic()<deadline:
@@ -378,9 +381,14 @@ def sample(handler,store,sid,data):
             metadata=(current.id,current.project,current.revision,serial,pos,width,height)
             with current.box.lock:
                 timing=current.box.timing if current.box.result is result else None
+            if anticipate:
+                current.box.anticipate_next(result)
+                stats=getattr(server,"native_rgb_prefetch_stats",None)
+                if stats is not None:
+                    stats[prefetch]+=1
         if timing is not None:
             timing=(*timing,(time.monotonic_ns()-start_ns)//1000)
-        return _send_rgb(handler,raw,metadata,timing,sampled=True)
+        return _send_rgb(handler,raw,metadata,timing,sampled=True,prefetch=prefetch)
     finally:
         FRAME_SLOT.release()
 

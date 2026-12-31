@@ -145,3 +145,12 @@ test('tampon RGB emprunté : copie exacte, protection concurrente, refus sans pe
   assert.deepEqual(target,rgb);
  }
 });
+
+test('RGB 3 : opt-in lecture, chronométrage hors requête et réponse non sollicitée refusée',async()=>{
+ const s={id:'e'.repeat(32),project_id:id,revision:4,state:'ready',message:'',layout:{width:2,height:1,fps_num:30,fps_den:1,total:30},target:null,delivered:null,frame_serial:null,active:true,blocked:false};
+ const rgb=new Uint8Array(6),headers={'Content-Type':'application/octet-stream','Content-Length':'6','X-Studio-Session':s.id,'X-Studio-Project':id,'X-Studio-Revision':'4','X-Studio-Serial':'8','X-Studio-Position':'12','X-Studio-Width':'2','X-Studio-Height':'1','X-Studio-Decode-Us':'12000','X-Studio-IPC-Us':'300','X-Studio-Server-Us':'2500','X-Studio-Prefetch':'ready'};
+ const frame=await sampleNativeFrame(s,12,{fetcher:async(url,o)=>{assert.deepEqual(JSON.parse(o.body),{position:12,expected_revision:4,prefetch:true});return new Response(rgb,{headers});}},undefined,true);
+ assert.deepEqual(frame.timing,{decodeUs:12000,ipcUs:300,serverUs:2500,prefetch:'ready'});
+ await assert.rejects(sampleNativeFrame(s,12,{fetcher:async()=>new Response(rgb,{headers})}),ApiError);
+ for(const mode of ['miss','bad'])await assert.rejects(sampleNativeFrame(s,12,{fetcher:async()=>new Response(rgb,{headers:{...headers,'X-Studio-Prefetch':mode}})},undefined,true),ApiError);
+});

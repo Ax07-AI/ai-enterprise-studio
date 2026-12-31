@@ -116,7 +116,7 @@ export default function NativePlayback({session,projectDocument,suspended=false,
     const request=halted.current?null:clock.next(performance.now(),audioPos);
     if(request){
      const requestStarted=performance.now(),probeAtRequest=probe.current;
-     const frame=await sampleNativeFrame(requestedSession,request.position,{signal:AbortSignal.any([abort.signal,AbortSignal.timeout(25000)])},rgbBuffer);
+     const frame=await sampleNativeFrame(requestedSession,request.position,{signal:AbortSignal.any([abort.signal,AbortSignal.timeout(25000)])},rgbBuffer,clock.playing);
      const received=performance.now();
      if(disposed)return;
      // Le geste courant accepte des images intermédiaires ; pause, inversion,
@@ -303,7 +303,7 @@ export default function NativePlayback({session,projectDocument,suspended=false,
   <p className="text-xs text-muted-foreground tabular-nums">{playing?(audioState==='ready'?'Lecture audio/vidéo':'Lecture sans piste sonore'):'Pause'} · tête : {position} · {fps_num}/{fps_den} i/s · {stats.count} images affichées / {stats.skipped} sautées lors de la dernière lecture · {stats.fps.toFixed(1)} i/s effectives.{audioState==='ready'?' · retard vidéo max observé : '+maxLag+' image(s).':''}</p>
   <details className="text-xs text-muted-foreground"><summary className="cursor-pointer">Performances du moniteur</summary>
   {transformLatency!==null&&<p className="text-xs text-muted-foreground tabular-nums">Dernière transformation : {transformLatency.toFixed(1)} ms entre relâchement et image native confirmée.</p>}
-  {timing&&<p className="text-xs text-muted-foreground tabular-nums">Dernière image : {timing.native?`MLT ${(timing.native.decodeUs/1000).toFixed(1)} ms · IPC ${(timing.native.ipcUs/1000).toFixed(1)} ms · serveur ${(timing.native.serverUs/1000).toFixed(1)} ms · `:''}requête complète {timing.httpMs.toFixed(1)} ms · canvas {timing.paintMs.toFixed(1)} ms.</p>}
+  {timing&&<p className="text-xs text-muted-foreground tabular-nums">Dernière image : {timing.native?`MLT ${(timing.native.decodeUs/1000).toFixed(1)} ms · IPC ${(timing.native.ipcUs/1000).toFixed(1)} ms · serveur ${(timing.native.serverUs/1000).toFixed(1)} ms${timing.native.prefetch==='ready'?' · anticipée prête':timing.native.prefetch==='pending'?' · anticipation en cours':''} · `:''}requête complète {timing.httpMs.toFixed(1)} ms · canvas {timing.paintMs.toFixed(1)} ms.</p>}
   </details>
   <details className="text-xs text-muted-foreground"><summary className="cursor-pointer">Mesures de qualification WebView2</summary>
    <div className="grid gap-2 pt-2">

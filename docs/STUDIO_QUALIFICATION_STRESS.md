@@ -311,3 +311,55 @@ Comparer le même stress de 900 images à la référence RGB 1, notamment
 images sautées, P95 de requête + canvas et résidu en-têtes-serveur ;
 refaire aussi les 10 scrubs. Aucun gain anticipé n'est validé sans
 mesure Windows. Ne pas déclencher de CI.
+
+
+## Mesure RGB 2 Windows (505eb40)
+
+Rapport 960 × 540, 900 images à 30 i/s : lecture complète en 30049 ms,
+856 peintures, 43 sauts, 28,5 canvas/s, retard audio/vidéo max 2 images.
+HTTP médiane/P95 28,9/39,8 ms ; requête + canvas 30,65/41,5 ms ;
+résidu en-têtes-serveur médiane/P95 11,027/13,875 ms.
+Scrub 10/10, médiane/P95 49/69,2 ms. Compteurs de fin du profil :
+900 réponses persistantes dont 885 réutilisées (98,33 %). Réutilisation
+constatée, mais aucun gain de lecture établi par rapport à RGB 1
+(32 sauts, 28,8 canvas/s). Le scrub est plus rapide sur cet essai
+unique, sans preuve causale. Conserver opt-in.
+
+## RGB 3 — anticipation d'une seule image (expérimental)
+
+```bash
+cd "/c/Users/xavie/OneDrive/Bureau/Claude AI Entreprise v-gpt/Command-HQ-V2"
+python -I outils/parcours/studio_desktop_qualification.py --stress --prefetch-rgb --port 18766
+```
+
+Sans `--keepalive-rgb` pour isoler la modification par rapport à RGB 1.
+Le client signale la lecture active sur POST sample par `prefetch:true`.
+Le serveur ne l'utilise que sur profil de qualification explicitement
+activé et transport mémoire MLT. L'anticipation de la position +1 est
+placée dans le slot de demande existant après validation complète de
+l'image courante. Elle peut se dérouler en parallèle du transfert RGB.
+La réponse spéculative (au plus une image supplémentaire, 1 555 200
+octets à 960×540 hors overhead) reste privée au mailbox ; aucune peinture
+ou modification de cible sans demande exacte de l'horloge.
+
+Si la demande suivante correspond exactement à la génération et à la
+position spéculatives, elle promeut le résultat déjà prêt (ready) ou le
+décodage en cours/attente (pending). Sinon (miss), la génération change et
+le travail obsolète est ignoré ; un décodage déjà engagé peut néanmoins
+devoir finir avant le suivant. Le scrub, les demandes non anticipées,
+le seek, les aperçus et les actualisations de révision invalident le slot ;
+une pause sans nouvelle demande peut laisser une seule image en réserve,
+sans chaîne autonome de décodage. Aucun deuxième moteur MLT ni changement
+d'horloge audio, de résolution ou de contrôles propriétaire.
+
+En-tête X-Studio-Prefetch optionnel (ready/pending/miss) et compteurs
+par réponse dans les rapports native.prefetch ; le terminal affiche
+également les compteurs globaux à la fermeture. Pour ready/pending, le
+décodage et l'IPC peuvent commencer avant la requête ; les durées réelles
+sont conservées mais ne sont pas soustraites de server_inclusive. Le
+résidu server_minus_decode_ipc ne couvre donc que les demandes non
+anticipées ou miss. Aucun gain n'est considéré établi avant mesure.
+
+Tests locaux ciblés : 9/9 Python (mailbox, protocole simulé, préchargement,
+invalidation), 21/21 Node (contrat RGB et mesures). Test d'intégration HTTP propriétaire enrichi (non exécuté ici). Build complet React
+et MLT réel Windows/WebView2 non exécutés ici. Ne pas déclencher de CI.
