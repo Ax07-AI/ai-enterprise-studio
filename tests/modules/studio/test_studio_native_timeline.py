@@ -328,16 +328,24 @@ class TimelineTest(unittest.TestCase):
 
 
     def test_rotation_validation_and_clip_copies(self):
-        fx = dict(scale=50, x=0, y=0, opacity=100, rotation=90)
+        fx = dict(scale=50, x=0, y=0, opacity=100, rotation=45)
+        for angle in (0, 45, 359):
+            with self.subTest(angle=angle):
+                self.model.transform(self.cid, {**fx, "rotation": angle})
+                clip = self.model.document["tracks"][0]["clips"][0]
+                self.assertEqual(clip["effects"].get("rotation", 0), angle)
         self.model.transform(self.cid, fx)
         before = self.model.document
-        with self.assertRaises(ValueError):
-            self.model.transform(self.cid, {**fx, "rotation": 45})
-        self.assertEqual(self.model.document, before)
+        revision = self.model.revision
+        for invalid in (-1, 360, 45.5, True):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                self.model.transform(self.cid, {**fx, "rotation": invalid})
+            self.assertEqual(self.model.document, before)
+            self.assertEqual(self.model.revision, revision)
         new = self.model.duplicate_clips([self.cid])[0]
-        self.assertEqual(next(c for c in self.model.document["tracks"][0]["clips"] if c["id"] == new)["effects"]["rotation"], 90)
+        self.assertEqual(next(c for c in self.model.document["tracks"][0]["clips"] if c["id"] == new)["effects"]["rotation"], 45)
         self.model.transform(new, dict(scale=60, x=10, y=0, opacity=100))
-        self.assertEqual(next(c for c in self.model.document["tracks"][0]["clips"] if c["id"] == new)["effects"]["rotation"], 90)
+        self.assertEqual(next(c for c in self.model.document["tracks"][0]["clips"] if c["id"] == new)["effects"]["rotation"], 45)
         self.model.transform(new, poc.VISUAL_DEFAULTS)
         self.assertNotIn("effects", next(c for c in self.model.document["tracks"][0]["clips"] if c["id"] == new))
 
