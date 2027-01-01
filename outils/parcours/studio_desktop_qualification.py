@@ -13,7 +13,10 @@ sys.path.insert(0,str(ROOT))
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port",type=int,default=18766)
-    parser.add_argument("--stress",action="store_true",help="Montage de 30 secondes, superpositions et automations")
+    scenarios=parser.add_mutually_exclusive_group()
+    scenarios.add_argument("--stress",action="store_true",help="Montage de 30 secondes, superpositions et automations")
+    scenarios.add_argument("--scenario",choices=("long120","long300","layers6"),help="Recette étendue : 120 s, 300 s, ou six couches")
+    parser.add_argument("--measure-resources",action="store_true",help="Échantillonner CPU/RAM du processus et de ses descendants Windows")
     parser.add_argument("--keepalive-rgb",action="store_true",help="Expérience HTTP persistante pour les samples RGB uniquement")
     parser.add_argument("--prefetch-rgb",action="store_true",help="Expérience anticipation d’une image RGB pendant la lecture")
     args=parser.parse_args()
@@ -39,8 +42,15 @@ def main():
             server.native_rgb_prefetch=True
             server.native_rgb_prefetch_stats={"miss":0,"ready":0,"pending":0}
             emit("RGB 3 expérimental : anticipation d'une seule image pendant la lecture.")
+        if args.measure_resources:
+            from outils.parcours.studio_qualification_resources import ResourceMonitor
+            server.qualification_resources=ResourceMonitor(lambda:sum(getattr(server,"native_rgb_prefetch_stats",{}).values()))
+            server.qualification_resources.start()
         return server
     def stop(server):
+        resources=getattr(server,"qualification_resources",None)
+        if resources is not None:
+            emit("Ressources qualification : "+resources.finish())
         try:
             server.shutdown()
         finally:
@@ -55,7 +65,7 @@ def main():
         cfg.data["finance"]={"daily_review":False}
         desktop_launch.preflight(cfg,args.port)
         emit("Profil temporaire de qualification : génération des médias synthétiques…")
-        project,_=create_fixture(cfg,motion=True,stress=args.stress)
+        project,_=create_fixture(cfg,motion=True,stress=args.stress,scenario=args.scenario)
         emit("Ouvre Studio > "+project["document"]["name"]+". Aucun projet personnel utilisé.")
         desktop_launch.run(cfg,args.port,start,stop,emit)
         emit("Session de qualification terminée ; nettoyage du profil temporaire.")

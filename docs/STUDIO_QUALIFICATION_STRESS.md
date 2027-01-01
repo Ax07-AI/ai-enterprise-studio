@@ -363,3 +363,90 @@ anticipées ou miss. Aucun gain n'est considéré établi avant mesure.
 Tests locaux ciblés : 9/9 Python (mailbox, protocole simulé, préchargement,
 invalidation), 21/21 Node (contrat RGB et mesures). Test d'intégration HTTP propriétaire enrichi (non exécuté ici). Build complet React
 et MLT réel Windows/WebView2 non exécutés ici. Ne pas déclencher de CI.
+
+
+## Qualification RGB 3 Windows — deux répétitions et combinaison
+
+| Indicateur | RGB 3 essai 1 | RGB 3 essai 2 | RGB 2 + 3 |
+|---|---:|---:|---:|
+| Peintures nouvelles / sauts | 899 / 0 | 899 / 0 | 899 / 0 |
+| Canvas/s | 29,9 | 29,9 | 29,9 |
+| HTTP médiane / P95 (ms) | 18,1 / 21,1 | 17,1 / 19,3 | 16,4 / 19,4 |
+| HTTP + canvas médiane / P95 (ms) | 19,6 / 22,8 | 18,4 / 20,6 | 17,8 / 21 |
+| HTTP + canvas max (ms) | 51,4 | 46,1 | 34,6 |
+| Scrub P95 (ms), 10/10 | 88 | 79,5 | 68,8 |
+| Prête / en attente / miss | 885 / 13 / 1 | 887 / 11 / 1 | 893 / 5 / 1 |
+| Retard vidéo max (images) | 1 | 1 | 1 |
+
+Le dernier terminal a compté 996 réponses persistantes dont 972
+réutilisées, sur toute la session. Trois lectures complètes sans
+saut sur cette fixture ; la première image était déjà peinte. Gain
+important associé à RGB 3, contribution supplémentaire de RGB 2
+modeste et non isolée par une seule répétition combinée. Garder les
+deux options expérimentales pendant la qualification étendue.
+
+## Qualification étendue — scénarios opt-in
+
+Ne change ni le moteur, ni les quotas existants, ni la fixture
+`--stress` de 30 secondes. Source synthétique 720p de 31 s à 30 i/s
+avec son, réutilisée par blocs de 30 s ; overlays animés par motif
+vidéo mais effets statiques pour pouvoir tester les mises à jour
+de transformation. Trois périodes de superposition de 3 s, au
+début, milieu et à la fin, pas une superposition continue.
+
+| Option | Durée | Images | Clips visuels | Couches simultanées max |
+|---|---:|---:|---:|---:|
+| `--scenario long120` | 120 s | 3600 | 10 | 3 |
+| `--scenario long300` | 300 s | 9000 | 16 | 3 |
+| `--scenario layers6` | 30 s | 900 | 16 | 6 |
+
+Tous restent sous les plafonds de 300 s et 24 clips visuels, et
+10 clips audio au maximum. L'essai de 5 minutes atteint exactement
+le plafond PCM de 14 400 000 échantillons par canal. Le lanceur garde
+un profil jetable et n'importe aucun média personnel. Le mode 30 s
+historique n'est pas modifié ; `--stress` et `--scenario` sont exclusifs.
+
+```bash
+cd "/c/Users/xavie/OneDrive/Bureau/Claude AI Entreprise v-gpt/Command-HQ-V2"
+python -I outils/parcours/studio_desktop_qualification.py --scenario long120 --prefetch-rgb --measure-resources --port 18766
+```
+
+Refaire ensuite avec long300 puis layers6, séparément, en fermant
+le Desktop entre chaque session. Pour chaque lancement :
+1. Ouvrir le montage nommé par le terminal, préparer le moniteur,
+   noter les erreurs éventuelles et le temps de préparation observé.
+2. Lire sans interruption du début à la fin. Copier immédiatement
+   le rapport JSON complet, puis effectuer le scrub 10/10 et copier
+   le rapport avant les autres manipulations.
+3. Vérifier pause/reprise et seeks rapides (début, milieu, fin).
+   Sur un clip d'overlay, changer une transformation pendant
+   lecture puis vérifier reprise/position et absence d'image
+   ancienne. Un changement incompatible peut imposer une nouvelle
+   préparation ; ne pas le considérer automatiquement comme un bug.
+4. Fermer puis rouvrir le moniteur ; fermeture finale du Desktop.
+   Copier RGB 3 et Ressources qualification. Les rapports de lecture
+   successifs peuvent remplacer le précédent dans l'interface.
+
+`--measure-resources` : échantillonnage Windows natif toutes les
+2 s, arbre descendant du Python de qualification (inclut les
+processus MLT et Desktop/WebView2 s'ils sont descendants visibles).
+CPU en pourcentage de la capacité totale des CPU logiques, sur
+deltas des processus observés aux deux points ; les processus courts
+ou non accessibles peuvent manquer. RAM : somme des working sets
+et octets privés, le working set peut compter plusieurs fois les
+pages partagées. Pas une mesure GPU, pas la charge du PC entier.
+La session commence au lancement du serveur, pas à la génération
+des sources ; active_prefetch approxime les intervalles ayant au
+moins dix samples anticipés, sans frontière exacte de lecture.
+Sans RGB 3, cette catégorie reste vide. Compteurs d'erreurs et
+processus illisibles, nombre d'échantillons et état d'arrêt signalés.
+Les statistiques sont en mémoire bornée, affichées à la fermeture.
+L'échantillonnage peut perturber légèrement les performances.
+
+Validation locale : tests du plan via project_mlt.plan et audio_plan
+pour les trois scénarios (total d'images, couches, quotas PCM), test
+de l'agrégation et du PID réutilisé : 2 tests réussis. Génération
+FFmpeg du nouveau fichier testée sous Linux : 930 images, 31 s,
+1280×720, piste audio présente, environ 2,87 Mo. CLI et syntaxe
+vérifiées. Appels Win32, préparation complète, mesures réelles et
+cas ergonomiques restent à exécuter sous Windows ; aucune CI.

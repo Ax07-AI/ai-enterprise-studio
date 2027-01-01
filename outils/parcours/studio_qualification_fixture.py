@@ -10,8 +10,13 @@ from ai_studio.studio.repository import Store
 from ai_studio.studio.project_proxies import run
 
 
-def create_fixture(cfg, *, motion=False, stress=False):
+SCENARIOS={"long120":(120,3),"long300":(300,3),"layers6":(30,6)}
+
+
+def create_fixture(cfg, *, motion=False, stress=False, scenario=None):
     """Créer le montage de référence ou le stress test dans un profil neuf."""
+    require(scenario is None or scenario in SCENARIOS,"Scénario de qualification invalide")
+    require(not (scenario and stress),"Scénarios de qualification exclusifs")
     store=Store(cfg)
     require(not store.list() and not store.media_list(), "Profil de qualification non vide")
     binary=shutil.which("ffmpeg")
@@ -50,6 +55,20 @@ def create_fixture(cfg, *, motion=False, stress=False):
             target=target,limit=1024*1024)
         with target.open("rb") as source:
             imported[str(freq)]=media.import_stream(cfg,store,source,target.name,target.stat().st_size)
+
+    if scenario:
+        # Source de 31 s pour couper 30 s exactes, même si les durées conteneur
+        # sont arrondies. Une seule source longue, réutilisée sur la timeline.
+        target=root/"fond-long.mp4"
+        run([binary,"-nostdin","-v","error","-n","-f","lavfi","-i",
+             "color=c=red:s=1280x720:r=30:d=31[bg];testsrc2=size=160x90:rate=30:duration=31[mark];[bg][mark]overlay=x='mod(t*240,main_w-overlay_w)':y=40",
+             "-f","lavfi","-i","sine=frequency=440:sample_rate=48000:duration=31",
+             "-map","0:v:0","-map","1:a:0","-t","31","-c:v","libx264","-preset","ultrafast",
+             "-g","30","-threads","2","-pix_fmt","yuv420p","-c:a","aac","-ac","2",str(target)],
+            cancel,time.monotonic()+120,target=target,limit=64*1024*1024)
+        with target.open("rb") as source:
+            imported["fond-long"]=media.import_stream(cfg,store,source,target.name,target.stat().st_size)
+        return create_extended_project(store,imported,scenario),imported
 
     if stress:
         return create_stress_project(store, imported), imported
@@ -152,3 +171,38 @@ def create_stress_project(store, imported):
     require(len(monitor_curves(store,p["id"],p["revision"]))==12,
             "Automations de qualification incomplètes")
     return store.get(p["id"])
+
+
+def extended_tracks(imported,scenario):
+    """Plan exact, borné à 24 clips visuels et 300 s, sans dépendance FFmpeg."""
+    seconds,layers=SCENARIOS[scenario]
+    serial=0
+    def clip(name,start,length,**effects):
+        nonlocal serial
+        serial+=1
+        return {"id":f"{serial:032x}","asset_id":imported[name]["id"],
+                "start":start*TICKS,"source_in":0,"duration":length*TICKS,
+                **({"effects":effects} if effects else {})}
+    def track(n,name,clips):
+        return {"id":f"{100+n:032x}","type":"video","name":name,
+                "locked":False,"muted":False,"hidden":False,"clips":clips}
+    tracks=[track(1,"V1 · Fond et audio",
+                  [clip("fond-long",start,30) for start in range(0,seconds,30)])]
+    # Trois zones synchronisées de 3 s : début, milieu, fin.
+    for index in range(1,layers):
+        tracks.append(track(index+1,f"V{index+1} · Superposition",
+            [clip("bleu" if index%2 else "vert",start,3,
+                  scale=35+index*5,x=(-1)**index*(10+index*5),
+                  y=-18+index*7,opacity=75)
+             for start in (5,seconds//2,seconds-5)]))
+    return tracks
+
+
+def create_extended_project(store,imported,scenario):
+    seconds,layers=SCENARIOS[scenario]
+    p=store.create(f"Qualification MLT {seconds} secondes · {layers} couches")
+    doc=deepcopy(p["document"])
+    doc["schema_version"]=2
+    doc["asset_ids"]=[a["id"] for a in imported.values()]
+    doc["tracks"]=extended_tracks(imported,scenario)
+    return store.change(p["id"],p["revision"],"save",doc)
