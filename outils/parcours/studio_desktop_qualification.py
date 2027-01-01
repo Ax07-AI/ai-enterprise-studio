@@ -21,7 +21,10 @@ def main():
     anticipation=parser.add_mutually_exclusive_group()
     anticipation.add_argument("--prefetch-rgb",action="store_true",help="RGB 3 : anticipation d’une image RGB pendant la lecture")
     anticipation.add_argument("--adaptive-rgb",action="store_true",help="RGB 4 : anticipation adaptative pendant la lecture")
+    anticipation.add_argument("--adaptive-rgb-41",action="store_true",help="RGB 4.1 : seuils adaptatifs ajustés")
     args=parser.parse_args()
+    adaptive=args.adaptive_rgb or args.adaptive_rgb_41
+    profile="4.1" if args.adaptive_rgb_41 else "4"
     from ai_studio.studio import desktop_launch
     # Pas de .env réel, ni clés fournisseur héritées de l'environnement.
     for key in list(os.environ):
@@ -40,14 +43,17 @@ def main():
             server.native_rgb_keepalive=True
             server.native_rgb_keepalive_stats={"persistent_responses":0,"reused_responses":0}
             emit("RGB 2 expérimental : connexions persistantes activées sur sample uniquement.")
-        if args.prefetch_rgb or args.adaptive_rgb:
+        if args.prefetch_rgb or adaptive:
             server.native_rgb_prefetch=True
             server.native_rgb_prefetch_stats={"miss":0,"ready":0,"pending":0}
-            if args.adaptive_rgb:
+            if adaptive:
                 server.native_rgb_adaptive=True
+                server.native_rgb_adaptive_profile=profile
                 server.native_rgb_prefetch_stats["bypass"]=0
                 server.native_rgb_adaptive_stats={"scheduled":0,"suppressed":0,"obsolete":0,"resumed":0}
-                emit("RGB 4 expérimental : anticipation adaptative pendant la lecture.")
+                from ai_studio.studio.rgb_adaptive import PROFILES
+                stop,resume=PROFILES[profile]
+                emit(f"RGB {profile} expérimental : anticipation adaptative (arrêt {stop:.0%}, reprise {resume:.0%} du budget image).")
             else:
                 emit("RGB 3 expérimental : anticipation d'une seule image pendant la lecture.")
         if args.measure_resources:
@@ -65,9 +71,9 @@ def main():
             server.server_close()
             if args.keepalive_rgb:
                 emit(f"RGB 2 : {server.native_rgb_keepalive_stats}")
-            if args.adaptive_rgb:
-                emit(f"RGB 4 : {server.native_rgb_prefetch_stats}")
-                emit(f"RGB 4 décisions : {server.native_rgb_adaptive_stats}")
+            if adaptive:
+                emit(f"RGB {profile} : {server.native_rgb_prefetch_stats}")
+                emit(f"RGB {profile} décisions : {server.native_rgb_adaptive_stats}")
             elif args.prefetch_rgb:
                 emit(f"RGB 3 : {server.native_rgb_prefetch_stats}")
     with tempfile.TemporaryDirectory(prefix="hq-studio-qualification-") as directory:

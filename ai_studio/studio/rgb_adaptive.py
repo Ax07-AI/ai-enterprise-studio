@@ -1,13 +1,13 @@
 """RGB 4 : garde de préchargement local, sans changement de cadence ni de qualité."""
 
 # Marges conservatrices : laisser du temps au transfert et à la peinture.
-STOP_FRACTION=0.70
-RESUME_FRACTION=0.55
+PROFILES={"4":(0.70,0.55),"4.1":(0.85,0.75)}
 FAST_REQUIRED=3
 
 
 class AdaptivePrefetch:
-    def __init__(self):
+    def __init__(self,profile="4"):
+        self.stop_fraction,self.resume_fraction=PROFILES[profile]
         self.reset()
 
     def reset(self):
@@ -29,11 +29,11 @@ class AdaptivePrefetch:
         period_us=1_000_000*fps_den/fps_num
         duration=sum(timing) if timing is not None else None
         before=self.suspended
-        if obsolete or duration is None or duration>=period_us*STOP_FRACTION:
+        if obsolete or duration is None or duration>=period_us*self.stop_fraction:
             self.suspended=True
             self.fast=0
         elif self.suspended:
-            if duration<=period_us*RESUME_FRACTION:
+            if duration<=period_us*self.resume_fraction:
                 self.fast+=1
                 if self.fast>=FAST_REQUIRED:
                     self.suspended=False

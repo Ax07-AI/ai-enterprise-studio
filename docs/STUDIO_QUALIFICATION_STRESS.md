@@ -516,3 +516,52 @@ contrat et agrégation. Un test du vrai chemin HTTP avec worker simulé a
 build React complet, MLT et WebView2 Windows restent à qualifier. Aucun
 gain de performance encore mesuré pour RGB 4. Comparer d'abord layers6,
 puis refaire le stress historique et les lectures longues si concluant.
+
+
+## Mesure RGB 4 Windows (7dbdaa7) et ajustement RGB 4.1
+
+| Indicateur | Layers6 RGB 4 | Stress historique RGB 4 |
+|---|---:|---:|
+| Peintures / sauts | 795 / 104 | 882 / 17 |
+| Canvas/s | 26,5 | 29,3 |
+| HTTP médiane / P95 (ms) | 17,9 / 53,2 | 17,8 / 38,3 |
+| HTTP+canvas P95 (ms) | 54,6 | 39,7 |
+| Scrub P95 (ms), 10/10 | 141 | 76,2 |
+| Retard vidéo max (images) | 3 | 2 |
+| Miss / ready / pending / bypass | 1 / 619 / 3 / 172 | 1 / 755 / 11 / 115 |
+| Scheduled / suppressed / obsolete / resumed | 622 / 172 / 0 / 3 | 766 / 115 / 0 / 12 |
+| CPU moyen actif (%) | 9,61 | 10,22 |
+
+Layers6 : médiane HTTP+canvas 19 ms à une couche et 53 ms à six
+couches, contre 18,3/69,2 ms RGB 3 et 28,3/51,2 ms sans RGB 3.
+La garde semble supprimer la pénalité de spéculation obsolète, mais
+n'améliore pas le débit en charge maximale ; le scrub ne satisfait pas
+la cible sur cet essai. Stress historique : les 73 bypass sur 75
+peintures à trois couches concordent avec un seuil de reprise trop
+prudent (MLT médiane 19,471 ms avant IPC, >18,33 ms). Corrélation
+compatible avec la régression depuis RGB 3, pas preuve causale.
+
+RGB 4.1 conserve la garde, le mailbox, le protocole et les compteurs
+sans modifier le frontend. Profil opt-in distinct, sélectionné une
+fois à l'ouverture du moniteur ; pas de changement de comportement des
+options précédentes. Reprise après trois coûts MLT+IPC consécutifs
+inférieurs ou égaux à 75 % de la période d'image, suspension à partir
+de 85 %, soit 25 et 28,33 ms à 30 i/s. La suspension immédiate si
+anticipation obsolète ou mesure absente est maintenue. Les resets
+conservent le profil sélectionné. Les seuils restent des hypothèses
+à vérifier, pour éviter de supprimer les anticipations utiles à trois
+couches tout en les suspendant à six couches. Priorité au test
+historique d'abord, puis layers6 si concluant.
+
+```bash
+cd "/c/Users/xavie/OneDrive/Bureau/Claude AI Entreprise v-gpt/Command-HQ-V2"
+python -I outils/parcours/studio_desktop_qualification.py --stress --adaptive-rgb-41 --measure-resources --port 18766
+```
+
+Pas de rebuild React (contrat RGB 4 inchangé). Les trois sélecteurs
+d'anticipation sont exclusifs. Tests locaux : 15/15 Python, dont 9
+régressions lecteur/mailbox et 6 tests de politique (anciens
+tests inchangés, deux nouveaux tests de seuils, reset, cadence et
+obsolescence), compilation Python et refus des options contradictoires
+vérifiés. Pas de test MLT/WebView2 réel ici, aucune CI. Qualification
+des performances et décision d'activation par défaut ouvertes.
