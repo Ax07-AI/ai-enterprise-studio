@@ -450,3 +450,69 @@ FFmpeg du nouveau fichier testée sous Linux : 930 images, 31 s,
 1280×720, piste audio présente, environ 2,87 Mo. CLI et syntaxe
 vérifiées. Appels Win32, préparation complète, mesures réelles et
 cas ergonomiques restent à exécuter sous Windows ; aucune CI.
+
+
+## Qualification étendue Windows — RGB 3
+
+| Scénario | Long120 | Long300 | Layers6 RGB 3 | Layers6 sans RGB 3 |
+|---|---:|---:|---:|---:|
+| Peintures / sauts | 3597 / 2 | 8997 / 2 | 756 / 143 | 797 / 102 |
+| Canvas/s | 30 | 30 | 25,2 | 26,5 |
+| HTTP médiane / P95 (ms) | 17,2 / 20,3 | 17 / 20,9 | 17,1 / 70,4 | 27,2 / 51 |
+| HTTP + canvas P95 (ms) | 21,7 | 22,4 | 71,8 | 52,4 |
+| Retard vidéo max (images) | 2 | 2 | 4 | 3 |
+| Scrub P95 (ms) | 80,9 (8/10 annulé) | 79,6 (10/10) | 87,7 (10/10) | 133,1 (10/10) |
+| Prête / en attente / miss | 3574 / 20 / 3 | 8945 / 49 / 3 | 622 / 9 / 125 | — |
+| CPU moyen actif (%) | 9,67 | 9,8 | 10,83 | non mesuré |
+| WS moyen/max actif (Mio) | 1099/1340 | 1357/1728 | 1149/1476 | non mesuré |
+
+Les deux lectures longues atteignent le bout. À six couches, la
+médiane HTTP+canvas passe de 51,2 ms sans RGB 3 à 69,2 ms avec ;
+sur une couche, elle diminue de 28,3 à 18,3 ms. À six couches, zéro
+ready, 7 pending, 121 miss sur 128 peintures avec RGB 3. MLT médian
+31,782 ms avec et 31,494 ms sans, mais le résidu serveur-décode-IPC
+global sur les miss avec RGB 3 est 21,195 ms contre 4,974 ms sans.
+Compatible avec un décodage spéculatif abandonné qui occupe encore
+le worker unique. La causalité et la répétabilité restent à confirmer.
+Le CPU machine total bas ne prouve pas l'absence de saturation locale.
+Pas de comparaison CPU actif sans RGB 3, car la catégorie est vide.
+
+## RGB 4 — préchargement adaptatif opt-in
+
+```bash
+cd "/c/Users/xavie/OneDrive/Bureau/Claude AI Entreprise v-gpt/Command-HQ-V2"
+python -I outils/parcours/studio_desktop_qualification.py --scenario layers6 --adaptive-rgb --measure-resources --port 18766
+```
+
+RGB 3 et RGB 4 sont des options exclusives. RGB 2 reste désactivé
+pour cette comparaison. En production, aucune activation par défaut.
+Le même mailbox, une seule requête en vol et au plus une image
+anticipée ; aucun changement de rendu, de cadence, d'horloge audio ou
+des contrôles propriétaire. Après validation de chaque image, mesurer
+le coût réel MLT+IPC. Suspendre les nouvelles anticipations s'il atteint
+70 % de la période d'image (23,33 ms à 30 i/s), si la mesure manque ou
+si la position demandée diffère de la précédente anticipation. Reprendre
+après trois mesures consécutives <=55 % de la période (18,33 ms à 30 i/s).
+Ces seuils sont des choix expérimentaux, pas des garanties de délai.
+Une anticipation déjà engagée ne peut pas être interrompue ; le prochain
+seek change toujours la génération et le résultat obsolète est ignoré.
+Réinitialiser la politique lors d'un sample hors lecture, seek explicite,
+preview ou mise à jour dynamique de révision.
+
+Les réponses en lecture suspendue utilisent `X-Studio-Prefetch: bypass`
+lorsqu'elles sont décodées normalement. Ce mode maintient la validation
+decode+IPC <= server_inclusive et est compté séparément, également par
+nombre de couches dans le JSON. La console RGB 4 rapporte miss, ready,
+pending, bypass ; les décisions scheduled, suppressed, obsolete, resumed
+sont des compteurs globaux. suppressed compte les décisions de ne pas
+anticiper, pas les images sautées. Les mesures CPU active_prefetch
+utilisent la somme des quatre modes de lecture. Rebuild React nécessaire
+pour accepter le nouvel en-tête et les statistiques.
+
+Validation locale : 4 tests Python (seuils, hystérésis, cadence, slot
+unique et absence de nouvelle spéculation en surcharge), 23 tests Node
+contrat et agrégation. Un test du vrai chemin HTTP avec worker simulé a
+été enrichi mais n'a pas été exécuté ici. Syntaxe Python et CLI vérifiées ;
+build React complet, MLT et WebView2 Windows restent à qualifier. Aucun
+gain de performance encore mesuré pour RGB 4. Comparer d'abord layers6,
+puis refaire le stress historique et les lectures longues si concluant.

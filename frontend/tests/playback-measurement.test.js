@@ -95,9 +95,19 @@ test('RGB 3 : décodage anticipé hors intervalle HTTP, pas de soustraction inva
  m.record({position:1,httpMs:15,paintMs:1,native:{decodeUs:10000,ipcUs:1000,serverUs:7000,prefetch:'pending'}});
  m.record({position:2,httpMs:20,paintMs:1,native:{decodeUs:10000,ipcUs:1000,serverUs:15000,prefetch:'miss'}});
  const r=m.report();
- assert.deepEqual(r.native.prefetch,{ready:1,pending:1,miss:1});
+ assert.deepEqual(r.native.prefetch,{ready:1,pending:1,miss:1,bypass:0});
  assert.equal(r.native.timed_frames,3);
  assert.equal(r.native.server_minus_decode_ipc.samples,1);
  assert.equal(r.native.server_minus_decode_ipc.median_ms,4);
  assert.equal(r.native.http_minus_server.samples,3);
+});
+
+test('RGB 4 : bypass distinct et temps de décodage inclus dans la requête',()=>{
+ const m=new FrameTimingMeasurement();
+ m.record({position:0,httpMs:50,paintMs:1,native:{decodeUs:31000,ipcUs:1000,serverUs:37000,prefetch:'bypass'}});
+ m.record({position:1,httpMs:50,paintMs:1,native:{decodeUs:31000,ipcUs:1000,serverUs:10000,prefetch:'bypass'}});
+ const r=m.report();
+ assert.deepEqual(r.native.prefetch,{miss:0,ready:0,pending:0,bypass:1});
+ assert.equal(r.native.timed_frames,1);
+ assert.equal(r.native.server_minus_decode_ipc.median_ms,5);
 });

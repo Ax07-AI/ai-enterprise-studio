@@ -143,7 +143,7 @@ export function closeNativeMonitor(s:MonitorSession,io:IO={}){
  return request('/native-monitor/'+s.id+'/close',x=>{const r=parseMonitor(x);return r?.session?.id===s.id&&r.session.project_id===s.project_id&&r.session.revision===s.revision?r:null;},io,{});
 }
 
-export type NativeTiming={decodeUs:number;ipcUs:number;serverUs:number;prefetch?:'miss'|'ready'|'pending'};
+export type NativeTiming={decodeUs:number;ipcUs:number;serverUs:number;prefetch?:'miss'|'ready'|'pending'|'bypass'};
 export type NativeClientTiming={headersMs:number;bodyMs:number};
 export type NativeFrame={width:number;height:number;rgb:Uint8Array;timing?:NativeTiming;clientTiming?:NativeClientTiming};
 const rgbInFlight=new WeakSet<ArrayBuffer>();
@@ -181,7 +181,7 @@ async function readNativeRGB(r:Response,s:MonitorSession,position:number,serial:
   if(!decoded||!/^[1-9][0-9]{0,15}$/.test(decoded)||!monitorInt(Number(decoded),1,Number.MAX_SAFE_INTEGER)||serial!==null&&decoded!==String(serial))throw invalid();
   if(Object.entries(expected).some(([k,v])=>r.headers.get(k)!==v)||r.headers.has('Content-Encoding')||!r.body)throw invalid();
   const mode=r.headers.get('X-Studio-Prefetch');
-  if(mode!==null&&(!allowPrefetch||!['miss','ready','pending'].includes(mode)))throw invalid();
+  if(mode!==null&&(!allowPrefetch||!['miss','ready','pending','bypass'].includes(mode)))throw invalid();
   const timingKeys=['X-Studio-Decode-Us','X-Studio-IPC-Us','X-Studio-Server-Us'] as const;
   const times=timingKeys.map(k=>r.headers.get(k));
   let timing:NativeTiming|undefined;
@@ -189,7 +189,7 @@ async function readNativeRGB(r:Response,s:MonitorSession,position:number,serial:
    if(times.some(x=>x===null||!/^[0-9]{1,9}$/.test(x)||!monitorInt(Number(x),0,30000000)))throw invalid();
    const [decodeUs,ipcUs,serverUs]=times.map(Number);
    if(mode!=='ready'&&mode!=='pending'&&decodeUs+ipcUs>serverUs)throw invalid();
-   timing={decodeUs,ipcUs,serverUs,...(mode==='miss'||mode==='ready'||mode==='pending'?{prefetch:mode}:{})};
+   timing={decodeUs,ipcUs,serverUs,...(mode==='miss'||mode==='ready'||mode==='pending'||mode==='bypass'?{prefetch:mode}:{})};
   }
   const rgb=target??new Uint8Array(size),bodyStarted=performance.now(),reader=r.body.getReader();
   let offset=0,ended=false;

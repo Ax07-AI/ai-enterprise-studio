@@ -18,7 +18,9 @@ def main():
     scenarios.add_argument("--scenario",choices=("long120","long300","layers6"),help="Recette étendue : 120 s, 300 s, ou six couches")
     parser.add_argument("--measure-resources",action="store_true",help="Échantillonner CPU/RAM du processus et de ses descendants Windows")
     parser.add_argument("--keepalive-rgb",action="store_true",help="Expérience HTTP persistante pour les samples RGB uniquement")
-    parser.add_argument("--prefetch-rgb",action="store_true",help="Expérience anticipation d’une image RGB pendant la lecture")
+    anticipation=parser.add_mutually_exclusive_group()
+    anticipation.add_argument("--prefetch-rgb",action="store_true",help="RGB 3 : anticipation d’une image RGB pendant la lecture")
+    anticipation.add_argument("--adaptive-rgb",action="store_true",help="RGB 4 : anticipation adaptative pendant la lecture")
     args=parser.parse_args()
     from ai_studio.studio import desktop_launch
     # Pas de .env réel, ni clés fournisseur héritées de l'environnement.
@@ -38,10 +40,16 @@ def main():
             server.native_rgb_keepalive=True
             server.native_rgb_keepalive_stats={"persistent_responses":0,"reused_responses":0}
             emit("RGB 2 expérimental : connexions persistantes activées sur sample uniquement.")
-        if args.prefetch_rgb:
+        if args.prefetch_rgb or args.adaptive_rgb:
             server.native_rgb_prefetch=True
             server.native_rgb_prefetch_stats={"miss":0,"ready":0,"pending":0}
-            emit("RGB 3 expérimental : anticipation d'une seule image pendant la lecture.")
+            if args.adaptive_rgb:
+                server.native_rgb_adaptive=True
+                server.native_rgb_prefetch_stats["bypass"]=0
+                server.native_rgb_adaptive_stats={"scheduled":0,"suppressed":0,"obsolete":0,"resumed":0}
+                emit("RGB 4 expérimental : anticipation adaptative pendant la lecture.")
+            else:
+                emit("RGB 3 expérimental : anticipation d'une seule image pendant la lecture.")
         if args.measure_resources:
             from outils.parcours.studio_qualification_resources import ResourceMonitor
             server.qualification_resources=ResourceMonitor(lambda:sum(getattr(server,"native_rgb_prefetch_stats",{}).values()))
@@ -57,7 +65,10 @@ def main():
             server.server_close()
             if args.keepalive_rgb:
                 emit(f"RGB 2 : {server.native_rgb_keepalive_stats}")
-            if args.prefetch_rgb:
+            if args.adaptive_rgb:
+                emit(f"RGB 4 : {server.native_rgb_prefetch_stats}")
+                emit(f"RGB 4 décisions : {server.native_rgb_adaptive_stats}")
+            elif args.prefetch_rgb:
                 emit(f"RGB 3 : {server.native_rgb_prefetch_stats}")
     with tempfile.TemporaryDirectory(prefix="hq-studio-qualification-") as directory:
         cfg=load_config(Path(directory))

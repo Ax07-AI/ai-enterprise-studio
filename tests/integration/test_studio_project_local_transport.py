@@ -603,7 +603,10 @@ class NativeProjectTransportTest(ServerBase):
             while not box.stop.wait(.005):
                 request=box.take()
                 if request:
-                    box.deliver(request,bytes((255,request[2],0))*(960*540),(100,20))
+                    slow=request[2]==26
+                    if slow:
+                        time.sleep(.032)
+                    box.deliver(request,bytes((255,request[2],0))*(960*540),(31000,20) if slow else (100,20))
             box.finish("closed")
         self.addCleanup(monitor.close_server,self.srv)
         self.assertEqual(self.req("GET",path,session=False)[0],401)
@@ -786,7 +789,26 @@ class NativeProjectTransportTest(ServerBase):
                 self.assertEqual(raw,bytes((255,19,0))*(960*540))
                 serial=int(meta["X-Studio-Serial"])
                 self.assertEqual(sample_frame({**sample_body,"prefetch":1})[0],400)
+                self.srv.native_rgb_adaptive=True
+                self.srv.native_rgb_prefetch_stats={"miss":0,"ready":0,"pending":0,"bypass":0}
+                self.srv.native_rgb_adaptive_stats={"scheduled":0,"suppressed":0,"obsolete":0,"resumed":0}
+                for position,expected in ((26,"miss"),(0,"bypass"),(1,"bypass"),(2,"bypass")):
+                    code,meta,raw=sample_frame({**sample_body,"position":position,"prefetch":True})
+                    self.assertEqual(code,200)
+                    self.assertEqual(meta["X-Studio-Prefetch"],expected)
+                    self.assertEqual(raw,bytes((255,position,0))*(960*540))
+                    if position!=2:
+                        self.assertIsNone(box.prefetch_request)
+                with box.changed:
+                    self.assertTrue(box.changed.wait_for(lambda:box.prefetch_result is not None,3))
+                code,meta,raw=sample_frame({**sample_body,"position":3,"prefetch":True})
+                self.assertEqual(code,200)
+                self.assertEqual(meta["X-Studio-Prefetch"],"ready")
+                self.assertEqual(self.srv.native_rgb_adaptive_stats,
+                                 {"scheduled":2,"suppressed":3,"obsolete":0,"resumed":1})
+                serial=int(meta["X-Studio-Serial"])
             finally:
+                self.srv.native_rgb_adaptive=False
                 box.memory=previous_memory
                 self.srv.native_rgb_prefetch=False
             self.assertEqual(store.get(p["id"]),p)

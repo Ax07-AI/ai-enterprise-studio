@@ -20,6 +20,7 @@ from .native_projects import monitor_snapshot, media_manifest
 from .project_local_transport import ProjectSession
 from .proxy_cache import ProxyCache
 from .rgb_keepalive import sample_keepalive
+from .rgb_adaptive import AdaptivePrefetch
 
 LOCK=Lock()
 FRAME_SLOT=BoundedSemaphore(1)
@@ -47,6 +48,7 @@ class Monitor:
         self.automation_key=automation_key
         self.box=player.Mailbox(memory=sys.platform=="win32")
         self.target=None
+        self.adaptive=AdaptivePrefetch()
         self.stale=False
         session=ProjectSession(port,f"{auth.cookie_name(port)}={owner}")
         self.thread=Thread(target=player.worker,args=(self.box,lambda cancel:player.project_sources(session,snap,cancel,cache,automation=self.automation)),
@@ -109,6 +111,7 @@ def _current(server,store,token):
                     current.snapshot=latest
                     current.revision=latest["revision"]
                     current.target=None
+                    current.adaptive.reset()
                     current.automation_key=key
                 else:
                     current.stale=True
@@ -178,6 +181,7 @@ def command(handler,store,parts,data):
                     raise Conflict("Moniteur non prêt ou révision modifiée")
                 pos=integer(data["position"],0,layout["total"]-1)
                 require(current.box.request(pos,seek=True) is not None,"Moniteur non prêt")
+                current.adaptive.reset()
                 current.target=pos
         else:
             raise StudioError("Commande de moniteur inconnue")
@@ -350,7 +354,13 @@ def sample(handler,store,sid,data):
                 raise Conflict("Moniteur non prêt")
             pos=integer(data["position"],0,layout["total"]-1)
             anticipate=bool(data.get("prefetch") and getattr(server,"native_rgb_prefetch",False) and current.box.memory)
+            adaptive=bool(getattr(server,"native_rgb_adaptive",False))
+            if adaptive and not anticipate:
+                current.adaptive.reset()
+            bypass=adaptive and anticipate and current.adaptive.suspended
             request,prefetch=current.box.request_sample(pos,anticipate=anticipate)
+            if bypass and prefetch=="miss":
+                prefetch="bypass"
             require(request is not None,"Moniteur non prêt")
             epoch,serial,pos=request
             current.target=pos
@@ -382,7 +392,20 @@ def sample(handler,store,sid,data):
             with current.box.lock:
                 timing=current.box.timing if current.box.result is result else None
             if anticipate:
-                current.box.anticipate_next(result)
+                schedule=True
+                policy_stats=None
+                if adaptive:
+                    schedule,obsolete,resumed=current.adaptive.observe(
+                        pos,timing,layout["fps_num"],layout["fps_den"])
+                    policy_stats=getattr(server,"native_rgb_adaptive_stats",None)
+                    if policy_stats is not None:
+                        policy_stats["obsolete"]+=int(obsolete)
+                        policy_stats["resumed"]+=int(resumed)
+                        policy_stats["suppressed"]+=int(not schedule)
+                if schedule and current.box.anticipate_next(result) and adaptive:
+                    current.adaptive.scheduled(pos+1)
+                    if policy_stats is not None:
+                        policy_stats["scheduled"]+=1
                 stats=getattr(server,"native_rgb_prefetch_stats",None)
                 if stats is not None:
                     stats[prefetch]+=1
@@ -423,6 +446,7 @@ def preview(handler,store,sid,data):
             pos=integer(data["position"],0,layout["total"]-1)
             serial=current.box.request_preview(pos,{"clip":cid,"values":data["values"]})
             require(serial is not None,"Moniteur non prêt")
+            current.adaptive.reset()
             with current.box.lock:
                 epoch=current.box.epoch
             current.target=None

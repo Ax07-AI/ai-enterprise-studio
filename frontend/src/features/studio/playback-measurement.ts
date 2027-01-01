@@ -6,7 +6,7 @@ export function latency(values:number[]){
  const round=(v:number)=>Math.round(v*1000)/1000;
  return {samples:n,median_ms:round((sorted[Math.floor((n-1)/2)]+sorted[Math.floor(n/2)])/2),p95_ms:round(sorted[Math.ceil(.95*n)-1]),max_ms:round(sorted[n-1])};
 }
-type NativeSample={decodeUs:number;ipcUs:number;serverUs:number;prefetch?:'miss'|'ready'|'pending'};
+type NativeSample={decodeUs:number;ipcUs:number;serverUs:number;prefetch?:'miss'|'ready'|'pending'|'bypass'};
 type FrameSample={position:number;httpMs:number;paintMs:number;audioPosition?:number;native?:NativeSample;client?:{headersMs:number;bodyMs:number}};
 type Span={start:number;end:number};
 type LayerTrack={hidden:boolean;type:string;clips:readonly {start:number;duration:number}[]};
@@ -26,14 +26,14 @@ class TimingBucket{
  private headers:number[]=[];
  private body:number[]=[];
  private headersOther:number[]=[];
- private prefetch={miss:0,ready:0,pending:0};
+ private prefetch={miss:0,ready:0,pending:0,bypass:0};
  record(s:FrameSample){
   this.http.push(s.httpMs);this.paint.push(s.paintMs);this.total.push(s.httpMs+s.paintMs);
   const client=s.client;
   const measured=!!client&&[client.headersMs,client.bodyMs].every(v=>Number.isFinite(v)&&v>=0);
   if(measured){this.headers.push(client.headersMs);this.body.push(client.bodyMs);}
   const t=s.native;
-  if(!t||![t.decodeUs,t.ipcUs,t.serverUs].every(v=>Number.isSafeInteger(v)&&v>=0&&v<=30000000)||t.prefetch!==undefined&&!['miss','ready','pending'].includes(t.prefetch)||t.prefetch!=='ready'&&t.prefetch!=='pending'&&t.decodeUs+t.ipcUs>t.serverUs)return;
+  if(!t||![t.decodeUs,t.ipcUs,t.serverUs].every(v=>Number.isSafeInteger(v)&&v>=0&&v<=30000000)||t.prefetch!==undefined&&!['miss','ready','pending','bypass'].includes(t.prefetch)||t.prefetch!=='ready'&&t.prefetch!=='pending'&&t.decodeUs+t.ipcUs>t.serverUs)return;
   this.decode.push(t.decodeUs/1000);this.ipc.push(t.ipcUs/1000);this.server.push(t.serverUs/1000);
   if(t.prefetch)this.prefetch[t.prefetch]++;
   if(t.prefetch!=='ready'&&t.prefetch!=='pending')this.serverOther.push((t.serverUs-t.decodeUs-t.ipcUs)/1000);
