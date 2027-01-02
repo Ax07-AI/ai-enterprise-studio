@@ -106,11 +106,11 @@ class Store:
     def _validate_document(self, document, assets):
         return validate(document, assets)
 
-    def _create(self, conn, document):
+    def _create(self, conn, document, *, project_id=None):
         raw = self._validate_document(document, self.assets(conn))
         from .provenance import require_no_creative_use
         require_no_creative_use(conn,json.loads(raw)["asset_ids"])
-        pid, now = uid(), stamp()
+        pid, now = (uid() if project_id is None else ident(project_id)), stamp()
         conn.execute("INSERT INTO studio_projects VALUES(?,1,1,'[]',?)", (pid, now))
         conn.execute("INSERT INTO studio_revisions VALUES(?,1,NULL,'create',1,?,?)", (pid, raw, now))
         return self.current(conn, pid)
@@ -254,3 +254,4 @@ def asset_license(conn, aid):
 
 def asset_with_license(conn, a):
     return {**public_asset(a), "license": asset_license(conn, a["id"])}
+

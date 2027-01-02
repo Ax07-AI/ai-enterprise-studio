@@ -107,3 +107,19 @@ modification du brief ou nouvelle demande invalide la réponse précédente.
 La validation ne prouve pas l'origine du retour, sa conformité commerciale ou
 sa durée de voix. Les données restent éphémères ; garder les deux pages ouvertes.
 L'intégration automatique du transport et la création du montage restent à faire.
+
+## P2.1 — Création du montage à partir du storyboard importé
+
+Après validation du storyboard importé, création explicite et atomique du projet
+dans le registre Studio existant, par le port propriétaire `/api/studio-edit/advertising-projects`.
+Document v2 : piste Visuels vide, piste Titres publicitaires contenant un clip texte
+par scène aux temps exacts du storyboard, piste Voix off vide. 15/30 secondes,
+30 i/s et les trois formats existants. L'identifiant de demande devient celui du
+projet (UUID sans tirets) ; une deuxième création du même identifiant est refusée,
+aucun remplacement et aucun rejeu automatique. Les validations de document et
+droits du store sont réutilisées. Aucun asset, génération, export ou réservation.
+Les indications de narration et de visuels ne sont pas encore des clips ;
+le propriétaire peut enregistrer le storyboard complet JSON depuis la page avant
+de partir vers la timeline. Le brouillon reste éphémère. Le bouton de réponse
+de test génère un JSON local déterministe (titres bornés à 120 caractères), sans IA.
+La recette graphique et le build React sur Windows restent à qualifier.

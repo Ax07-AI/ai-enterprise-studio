@@ -140,7 +140,7 @@ def _handle(handler, cfg, db, method, parts, q):
                 require(handler.headers.get_content_type() == "application/octet-stream", "Fichier binaire attendu")
                 length = content_length(handler, MAX_BYTES)
                 return handler._send(200, import_stream(cfg, store, handler.rfile, q("name"), length))
-            data = body(handler,strict=bool(parts and parts[0] in ("arrangements","native-projects","native-library","native-launch","native-monitor") or len(parts)==4 and parts[0]=="projects" and parts[2]=="automation"))
+            data = body(handler,strict=bool(parts and parts[0] in ("arrangements","native-projects","native-library","native-launch","native-monitor","advertising-projects") or len(parts)==4 and parts[0]=="projects" and parts[2]=="automation"))
             if parts and parts[0]=="native-monitor":
                 from . import native_monitor
                 if len(parts)==3 and parts[2]=="sample":
@@ -186,6 +186,9 @@ def _handle(handler, cfg, db, method, parts, q):
                 from .automation_persistence import save
                 fields(data,("expected_revision","expected_version","document"))
                 return handler._send(200,save(store,parts[1],data["expected_revision"],parts[3],data["expected_version"],data["document"],history=True))
+            if parts == ["advertising-projects"]:
+                from .advertising import create
+                return handler._send(201, create(store, data))
             if parts == ["projects"]:
                 fields(data, ("name", "preset"))
                 return handler._send(201, store.create(data["name"], data["preset"]))
@@ -211,3 +214,4 @@ def _handle(handler, cfg, db, method, parts, q):
     except Exception:
         # Ni chemins, ni commandes, ni données du média dans les réponses.
         return handler._send(500, {"error": "Erreur interne du studio"})
+

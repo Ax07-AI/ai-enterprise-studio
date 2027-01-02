@@ -18,6 +18,11 @@ async function request<T>(path:string,parse:(x:unknown)=>T|null,io:IO={},body?:o
  if(!r.ok){const e:unknown=await r.json().catch(()=>null);throw new ApiError(r.status,record(e)&&typeof e.error==='string'?e.error:'Studio : requête refusée ('+r.status+').');}
  const x=parse(await r.json().catch(()=>null));if(x===null){if(write)throw new UncertainWriteError();throw new ApiError(502,'Contrat Studio inattendu.');}return x;
 }
+// Une seule écriture atomique pour le montage publicitaire ; aucun média ni rendu.
+export async function createAdvertisingProject(input:import('../features/studio/advertising-project.ts').AdvertisingProject,io:IO={}):Promise<Project>{
+ if(!ident(input.project_id)||!parseDoc(input.document))throw new ApiError(400,'Projet publicitaire invalide.');
+ return request('/advertising-projects',x=>{const p=parseProject(x);return p&&p.id===input.project_id&&p.revision===1&&equal(p.document,input.document)?p:null;},io,input);
+}
 export const getProjects=(io?:IO)=>request('/projects',parseProjects,io);
 export const getAssets=(io?:IO)=>request('/assets',parseAssets,io);
 export const getProject=(id:string,io?:IO)=>request(projectPath(id),x=>{const p=parseProject(x);return p?.id===id?p:null;},io);
@@ -282,3 +287,4 @@ export function getWaveform(asset:Asset,io:IO={}){
 export function loadAudioEnvelopes(base:Project,assets:Map<string,Asset>,io:IO={}){
  return request(projectPath(base.id)+'/audio-envelopes?revision='+base.revision,x=>parseAudioEnvelopes(x,base,assets),io);
 }
+

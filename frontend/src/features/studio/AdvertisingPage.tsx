@@ -12,7 +12,7 @@ import {newBrief,updateBrief,prepareStoryboard,reviewStoryboard,objectiveLabels,
 const roles:Record<Scene['role'],string>={hook:'Accroche',benefit:'Bénéfice',detail:'Démonstration',cta:'Appel à l’action'};
 const formatLabels:Record<AdFormat,string>={'9:16':'9:16 · Vertical','16:9':'16:9 · Horizontal','1:1':'1:1 · Carré'};
 export default function AdvertisingPage(){
- const [state,setState]=useState(()=>newBrief(crypto.randomUUID())),[error,setError]=useState('');
+ const [state,setState]=useState(()=>newBrief(crypto.randomUUID())),[error,setError]=useState(''),[creating,setCreating]=useState(false);
  const {draft,proposal,reviewed}=state;
  function change<K extends keyof Brief>(key:K,value:Brief[K]){
   setState(s=>updateBrief(s,key,value));setError('');
@@ -26,7 +26,7 @@ export default function AdvertisingPage(){
   </header>
   <div className="grid min-w-0 gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-start">
    <Card><CardHeader><CardTitle>Brief publicitaire</CardTitle><CardDescription>Indique uniquement les informations et bénéfices que tu peux justifier.</CardDescription></CardHeader>
-    <CardContent><form onSubmit={prepare} className="grid gap-4">
+    <CardContent><form onSubmit={prepare}><fieldset disabled={creating} className="grid gap-4 min-w-0">
      <label className="grid gap-1 text-sm font-medium">Produit ou service<Input required maxLength={limits.product} value={draft.product} placeholder="Ex. Offre de création de sites" onChange={e=>change('product',e.target.value)}/></label>
      <label className="grid gap-1 text-sm font-medium">Public cible<Input required maxLength={limits.audience} value={draft.audience} placeholder="Ex. Artisans et petites entreprises" onChange={e=>change('audience',e.target.value)}/></label>
      <label className="grid gap-1 text-sm font-medium">Objectif<NativeSelect value={draft.objective} onChange={e=>change('objective',e.target.value as Objective)}>{objectives.map(v=><NativeSelectOption key={v} value={v}>{objectiveLabels[v]}</NativeSelectOption>)}</NativeSelect></label>
@@ -42,7 +42,7 @@ export default function AdvertisingPage(){
      <p className="text-xs text-muted-foreground">Les textes saisis sont repris sans traduction. Les consignes sont conservées dans le brief, sans génération automatique dans cette simulation.</p>
      {error&&<p role="alert" className="text-sm text-destructive">{error}</p>}
      <Button type="submit" className="w-full sm:w-fit"><SparklesIcon className="size-4" aria-hidden="true"/>Préparer le storyboard</Button>
-    </form></CardContent>
+    </fieldset></form></CardContent>
    </Card>
    <Card><CardHeader><CardTitle>Storyboard</CardTitle><CardDescription>{proposal?proposal.brief.duration+' s · '+formatLabels[proposal.brief.format]+' · révision '+proposal.revision:'Aperçu textuel du découpage de la publicité.'}</CardDescription></CardHeader>
     <CardContent className="grid gap-4 min-w-0">
@@ -53,10 +53,10 @@ export default function AdvertisingPage(){
        <div className="flex justify-between gap-2 flex-wrap"><h3 className="text-sm font-semibold">{roles[s.role]}</h3><span className="text-xs text-muted-foreground tabular-nums">{s.start}–{s.start+s.duration} s</span></div>
        <p className="font-medium break-words">{s.screen}</p><p className="text-sm break-words"><span className="text-muted-foreground">Voix : </span>{s.narration}</p><p className="text-xs text-muted-foreground break-words"><span className="font-medium">Visuel à préparer : </span>{s.visual}</p>
       </li>)}</ol>
-      <Button type="button" onClick={review} disabled={reviewed} variant={reviewed?'outline':'default'}><CheckIcon className="size-4" aria-hidden="true"/>{reviewed?'Storyboard validé localement':'Valider le storyboard local'}</Button>
+      <Button type="button" onClick={review} disabled={reviewed||creating} variant={reviewed?'outline':'default'}><CheckIcon className="size-4" aria-hidden="true"/>{reviewed?'Storyboard validé localement':'Valider le storyboard local'}</Button>
       <p role="status" className="text-xs text-muted-foreground">{reviewed?'Validation locale de cette révision. Aucun projet ni tâche n’a été créé.':'Proposition déterministe sans IA. La durée réelle de narration devra être vérifiée lors du rendu.'}</p>
      </>}
-     {reviewed&&<AdvertisingAgentPanel key={state.id+':'+state.revision} state={state}/>}
+     {reviewed&&<AdvertisingAgentPanel key={state.id+':'+state.revision} state={state} onBusy={setCreating}/>}
      <p className="text-xs text-muted-foreground">Le brief et le storyboard restent en mémoire de cette page. Toute modification du brief invalide la proposition ; quitter la page efface le brouillon.</p>
     </CardContent>
    </Card>
