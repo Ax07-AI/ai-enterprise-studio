@@ -21,6 +21,18 @@ POLL=.005
 FRAME_TIMEOUT=10
 SESSION_SECONDS=1800
 RECHECK_SECONDS=5
+PREVIEW_RESOLUTIONS={"640x360":(640,360),"480x270":(480,270)}
+
+
+def preview_layout(layout,resolution):
+    """Qualification only: same 16:9 dynamic scene and original source proxies."""
+    if resolution is None:
+        return layout
+    require(isinstance(resolution,str) and resolution in PREVIEW_RESOLUTIONS,"Résolution de qualification invalide")
+    require(layout.get("dynamic") is True and (layout["width"],layout["height"])==(960,540),
+            "Résolution réduite réservée au moniteur dynamique 960 × 540")
+    w,h=PREVIEW_RESOLUTIONS[resolution]
+    return {**layout,"width":w,"height":h}
 
 
 class Mailbox:
@@ -30,6 +42,7 @@ class Mailbox:
         self.changed=Condition(self.lock)
         self.memory=memory
         self.profile_collector=None
+        self.preview_resolution=None
         self.timing=None
         self.stop=Event()
         self.state="preparing"
@@ -327,6 +340,7 @@ def worker(box,sources):
     try:
         require(importlib.util.find_spec("mlt7") is not None,"MLT 7 requis dans le Python UCRT64")
         with sources(box.stop) as (layout,root,recheck), tempfile.TemporaryDirectory(prefix="studio-player-") as directory:
+            layout=preview_layout(layout,box.preview_resolution)
             folder=Path(directory)
             deadline=time.monotonic()+90
             _check(box.stop,deadline)

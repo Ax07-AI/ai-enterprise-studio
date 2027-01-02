@@ -169,6 +169,7 @@ def command(handler,store,parts,data):
             if getattr(server,"native_rgb_adaptive_profile","4")=="4.1":
                 current.adaptive=AdaptivePrefetch("4.1")
             current.box.profile_collector=getattr(server,"native_mlt_profile",None)
+            current.box.preview_resolution=getattr(server,"native_preview_resolution",None)
             server.native_monitor=current
             current.thread.start()
         elif len(parts)==2 and parts[1] in ("seek","close"):

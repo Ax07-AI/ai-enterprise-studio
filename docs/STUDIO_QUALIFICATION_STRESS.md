@@ -591,3 +591,31 @@ composition et la conversion paresseux : ne pas les attribuer séparément sans
 instrumentation native supplémentaire. Tampon optionnel borné à 20 000 mesures ;
 les mesures excédentaires sont comptées dans dropped. Aucun changement de
 seuil RGB 4.1 ni du format de mesure WebView2.
+
+
+### Résolution d’aperçu MLT réduite (expérience suivante)
+
+Le profil Windows sur six couches (834 résultats IPC, 0 échantillon perdu)
+indique une médiane de 28,407 ms dans `get_image` contre 5,835 ms avec une
+couche. Total MLT : 33,224 ms contre 10,563 ms. Lecture WebView2 : 793 images
+dessinées, 106 sauts, 26,4 images/s. Le P95 du scrub est de 106,9 ms.
+`get_image` peut englober plusieurs étages natifs : ne pas attribuer le coût
+au seul décodeur ni au seul compositeur.
+
+Expérience indépendante, sans modifier les seuils RGB 4.1 ni les médias source
+ou proxies. La résolution du graphe MLT, du fond noir, du tampon RGB et du Canvas
+est réduite ; le plan audio, cadrage relatif et cadence restent identiques. Le
+projet et le pipeline d’export ne sont pas modifiés. Les options sont réservées
+au graphe dynamique 960 × 540 de qualification ; les autres graphes refusent
+explicitement le réglage. Le comportement par défaut reste inchangé.
+
+```bash
+cd "/c/Users/xavie/OneDrive/Bureau/Claude AI Entreprise v-gpt/Command-HQ-V2"
+python -I outils/parcours/studio_desktop_qualification.py --scenario layers6 --adaptive-rgb-41 --measure-resources --measure-mlt --preview-resolution 640x360 --port 18766
+```
+
+Contrôler la résolution effective dans le JSON du Canvas, lire jusqu'au bout,
+mesurer les 10 scrubs, vérifier visuellement cadrage et transformations,
+puis fermer et conserver le rapport MLT et ressources. Comparer à 960 × 540,
+puis tester éventuellement `480x270`. Pixels RGB : 44,4 % et 25 % de la
+référence respectivement. Le gain réel et la qualité visuelle restent à mesurer.

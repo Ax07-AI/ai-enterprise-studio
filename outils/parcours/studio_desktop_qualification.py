@@ -17,6 +17,7 @@ def main():
     scenarios=parser.add_mutually_exclusive_group()
     scenarios.add_argument("--stress",action="store_true",help="Montage de 30 secondes, superpositions et automations")
     scenarios.add_argument("--scenario",choices=("long120","long300","layers6"),help="Recette étendue : 120 s, 300 s, ou six couches")
+    parser.add_argument("--preview-resolution",choices=("640x360","480x270"),help="Résolution expérimentale du rendu MLT dynamique (défaut : inchangé)")
     parser.add_argument("--measure-mlt",action="store_true",help="Mesurer les phases des appels MLT internes (opt-in)")
     parser.add_argument("--measure-resources",action="store_true",help="Échantillonner CPU/RAM du processus et de ses descendants Windows")
     parser.add_argument("--keepalive-rgb",action="store_true",help="Expérience HTTP persistante pour les samples RGB uniquement")
@@ -41,6 +42,9 @@ def main():
         print(message,flush=True)
     def start(cfg,port,_browser):
         server=serve_in_thread(cfg,port)
+        if args.preview_resolution:
+            server.native_preview_resolution=args.preview_resolution
+            emit(f"Aperçu MLT expérimental : {args.preview_resolution} (composition native, proxies inchangés).")
         if args.measure_mlt:
             from ai_studio.studio.mlt_profile import MLTProfile
             server.native_mlt_profile=MLTProfile()
