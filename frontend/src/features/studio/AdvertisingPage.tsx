@@ -1,4 +1,5 @@
 import {useState,type FormEvent} from 'react';
+import AdvertisingAgentPanel from './AdvertisingAgentPanel';
 import {ArrowLeftIcon,ClapperboardIcon,SparklesIcon,CheckIcon} from 'lucide-react';
 import {Card,CardHeader,CardTitle,CardDescription,CardContent} from '@/components/ui/card';
 import {Button} from '@/components/ui/button';
@@ -21,7 +22,7 @@ export default function AdvertisingPage(){
  return <main id="main" tabIndex={-1} className="grid min-w-0 content-start gap-5">
   <header className="grid gap-2"><a className="inline-flex w-fit items-center gap-1 text-sm text-primary underline" href="/react-preview/index.html#/studio"><ArrowLeftIcon className="size-4" aria-hidden="true"/> Studio vidéo</a>
    <div className="flex flex-wrap items-center justify-between gap-2"><div className="flex items-center gap-3"><ClapperboardIcon className="size-7 text-primary shrink-0" aria-hidden="true"/><h1 className="text-3xl font-semibold">Créer une publicité IA</h1></div><Badge variant="outline">Simulation locale</Badge></div>
-   <p className="text-sm text-muted-foreground">Prépare le brief et vérifie le storyboard. Aucun agent, appel fournisseur, média ni montage n’est lancé à cette étape.</p>
+   <p className="text-sm text-muted-foreground">Prépare le brief et vérifie le storyboard. Le Studio ne déclenche aucun appel fournisseur, média ni montage. La demande IA peut être préparée après la validation locale.</p>
   </header>
   <div className="grid min-w-0 gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-start">
    <Card><CardHeader><CardTitle>Brief publicitaire</CardTitle><CardDescription>Indique uniquement les informations et bénéfices que tu peux justifier.</CardDescription></CardHeader>
@@ -55,9 +56,11 @@ export default function AdvertisingPage(){
       <Button type="button" onClick={review} disabled={reviewed} variant={reviewed?'outline':'default'}><CheckIcon className="size-4" aria-hidden="true"/>{reviewed?'Storyboard validé localement':'Valider le storyboard local'}</Button>
       <p role="status" className="text-xs text-muted-foreground">{reviewed?'Validation locale de cette révision. Aucun projet ni tâche n’a été créé.':'Proposition déterministe sans IA. La durée réelle de narration devra être vérifiée lors du rendu.'}</p>
      </>}
+     {reviewed&&<AdvertisingAgentPanel key={state.id+':'+state.revision} state={state}/>}
      <p className="text-xs text-muted-foreground">Le brief et le storyboard restent en mémoire de cette page. Toute modification du brief invalide la proposition ; quitter la page efface le brouillon.</p>
     </CardContent>
    </Card>
   </div>
  </main>;
 }
+

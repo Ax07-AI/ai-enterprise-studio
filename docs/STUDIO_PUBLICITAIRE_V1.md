@@ -92,3 +92,18 @@ Le brouillon est éphémère, perdu à la sortie de la page. Les indications de 
 ne sont pas des médias générés ; la durée de voix réelle reste à vérifier.
 Prochain sous-lot : contrat serveur et proposition de storyboard par l'agent,
 avec consentement de coût et protection contre les réponses obsolètes.
+
+
+## P1.2 — Passerelle textuelle manuelle
+
+Après la revue locale, le Studio construit une consigne pour l'agent Vidéo, liée
+à un identifiant unique de demande, au brief et à sa révision. Le propriétaire
+copie le titre et la consigne dans le mode individuel existant : l'estimation
+et le consentement financier restent dans ce mode séparé. Aucun POST, lancement,
+rejeu automatique ni appel fournisseur depuis la page React. Le retour JSON
+collé est contrôlé localement (schéma, identifiants, découpage exact, tailles et
+types de texte), puis présenté pour une nouvelle validation humaine. Toute
+modification du brief ou nouvelle demande invalide la réponse précédente.
+La validation ne prouve pas l'origine du retour, sa conformité commerciale ou
+sa durée de voix. Les données restent éphémères ; garder les deux pages ouvertes.
+L'intégration automatique du transport et la création du montage restent à faire.
