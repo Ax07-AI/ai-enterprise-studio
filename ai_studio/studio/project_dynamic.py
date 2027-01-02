@@ -3,6 +3,8 @@ from copy import deepcopy
 from fractions import Fraction
 from math import gcd
 import shutil
+import time
+from .mlt_profile import read_profiled_rgb
 from .project_proxies import input_args,run,probe
 from .effects import DEFAULTS
 from .automation_curves import evaluate, validate_envelopes, UNIT, MAX_DOCUMENT_POINTS, VISUAL as ANIMATED_VISUAL
@@ -279,6 +281,8 @@ class DynamicGraph:
 
     def frame(self,pos,override=None):
         require(type(pos) is int and 0<=pos<self.layout["total"],"Image hors timeline")
+        profiling=self.layout.get("profile_mlt") is True
+        started=time.monotonic_ns() if profiling else 0
         for cid,(effect,c) in self.transforms.items():
             if c["start"]<=pos<c["start"]+c["duration"]:
                 values=override[1] if override and override[0]==cid else None
@@ -298,6 +302,9 @@ class DynamicGraph:
                     effect.set("scale",0)
                     effect.set("scale_x",1)
                     effect.set("scale_y",1)
+        if profiling:
+            return read_profiled_rgb(self,self.tractor,pos,time.monotonic_ns()-started,
+                                     "Image dynamique indisponible","RGB dynamique divergent")
         self.tractor.seek(pos)
         frame=self.tractor.get_frame()
         require(frame is not None and frame.is_valid(),"Image dynamique indisponible")

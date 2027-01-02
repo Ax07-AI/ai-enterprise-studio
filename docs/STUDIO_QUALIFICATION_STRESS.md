@@ -565,3 +565,29 @@ tests inchangés, deux nouveaux tests de seuils, reset, cadence et
 obsolescence), compilation Python et refus des options contradictoires
 vérifiés. Pas de test MLT/WebView2 réel ici, aucune CI. Qualification
 des performances et décision d'activation par défaut ouvertes.
+
+
+### Profil MLT interne (opt-in)
+
+RGB 4.1 reste expérimental. Sur les mesures Windows précédentes : stress 30 s,
+899 images dessinées sans saut signalé ; six couches, 798 images dessinées et
+101 sauts signalés. La médiane MLT sur six couches actives atteignait 31,458 ms
+(budget image : 33,33 ms à 30 fps). Avant d'optimiser, isoler les appels MLT.
+
+Dans MSYS2 UCRT64, depuis la racine du dépôt :
+
+```bash
+cd "/c/Users/xavie/OneDrive/Bureau/Claude AI Entreprise v-gpt/Command-HQ-V2"
+python -I outils/parcours/studio_desktop_qualification.py --scenario layers6 --adaptive-rgb-41 --measure-resources --measure-mlt --port 18766
+```
+
+Le rapport `MLT profil :` est émis à la fermeture de l'application. Il regroupe
+les résultats IPC décodés par nombre de clips visuels actifs et distingue sample
+et preview. Il inclut éventuellement des images anticipées puis abandonnées,
+ainsi que les scrubs : ce n'est pas le nombre d'images affichées. Les mesures
+incluent préparation des transformations, seek, get_frame, get_image, copie
+RGB Python, reste et total MLT. `get_image` peut déclencher le décodage, la
+composition et la conversion paresseux : ne pas les attribuer séparément sans
+instrumentation native supplémentaire. Tampon optionnel borné à 20 000 mesures ;
+les mesures excédentaires sont comptées dans dropped. Aucun changement de
+seuil RGB 4.1 ni du format de mesure WebView2.

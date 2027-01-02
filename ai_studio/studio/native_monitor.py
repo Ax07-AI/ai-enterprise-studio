@@ -168,6 +168,7 @@ def command(handler,store,parts,data):
             current=Monitor(token,server.server_port,snap,server.native_proxy_cache,media,automation=curves,automation_key=key)
             if getattr(server,"native_rgb_adaptive_profile","4")=="4.1":
                 current.adaptive=AdaptivePrefetch("4.1")
+            current.box.profile_collector=getattr(server,"native_mlt_profile",None)
             server.native_monitor=current
             current.thread.start()
         elif len(parts)==2 and parts[1] in ("seek","close"):

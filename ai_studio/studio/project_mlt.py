@@ -10,6 +10,7 @@ import tempfile
 import time
 
 from .models import TICKS, ident, require
+from .mlt_profile import read_profiled_rgb
 from .effects import DEFAULTS, VISUAL
 from .project_local_transport import _snapshot
 from .project_media_transport import manifest, _check
@@ -296,6 +297,8 @@ class Graph:
 
     def frame(self,pos):
         require(type(pos) is int and 0<=pos<self.layout["total"],"Image hors timeline")
+        if self.layout.get("profile_mlt") is True:
+            return read_profiled_rgb(self,self.playlist,pos,0,"Image MLT indisponible","Taille RGB divergente")
         self.playlist.seek(pos)
         frame=self.playlist.get_frame()
         require(frame is not None and frame.is_valid(),"Image MLT indisponible")

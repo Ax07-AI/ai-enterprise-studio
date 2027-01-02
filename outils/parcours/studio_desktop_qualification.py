@@ -1,5 +1,6 @@
 """08F.3.6.2 : Desktop réel sur montage synthétique et profil éphémère."""
 import argparse
+import json
 import importlib.util
 import os
 from pathlib import Path
@@ -16,6 +17,7 @@ def main():
     scenarios=parser.add_mutually_exclusive_group()
     scenarios.add_argument("--stress",action="store_true",help="Montage de 30 secondes, superpositions et automations")
     scenarios.add_argument("--scenario",choices=("long120","long300","layers6"),help="Recette étendue : 120 s, 300 s, ou six couches")
+    parser.add_argument("--measure-mlt",action="store_true",help="Mesurer les phases des appels MLT internes (opt-in)")
     parser.add_argument("--measure-resources",action="store_true",help="Échantillonner CPU/RAM du processus et de ses descendants Windows")
     parser.add_argument("--keepalive-rgb",action="store_true",help="Expérience HTTP persistante pour les samples RGB uniquement")
     anticipation=parser.add_mutually_exclusive_group()
@@ -39,6 +41,10 @@ def main():
         print(message,flush=True)
     def start(cfg,port,_browser):
         server=serve_in_thread(cfg,port)
+        if args.measure_mlt:
+            from ai_studio.studio.mlt_profile import MLTProfile
+            server.native_mlt_profile=MLTProfile()
+            emit("Profil MLT : instrumentation interne activée.")
         if args.keepalive_rgb:
             server.native_rgb_keepalive=True
             server.native_rgb_keepalive_stats={"persistent_responses":0,"reused_responses":0}
@@ -69,6 +75,8 @@ def main():
             server.shutdown()
         finally:
             server.server_close()
+            if args.measure_mlt:
+                emit("MLT profil : "+json.dumps(server.native_mlt_profile.report(),ensure_ascii=False))
             if args.keepalive_rgb:
                 emit(f"RGB 2 : {server.native_rgb_keepalive_stats}")
             if adaptive:

@@ -53,14 +53,28 @@ class MemoryContractTest(unittest.TestCase):
 
     @unittest.skipUnless(os.name=="nt","IPC Windows")
     def test_real_child_roundtrip(self):
+        self._roundtrip(False)
+
+    @unittest.skipUnless(os.name=="nt","IPC Windows")
+    def test_profiled_child_roundtrip(self):
+        self._roundtrip(True)
+
+    def _roundtrip(self,profiling):
+        from ai_studio.studio.mlt_profile import MLTProfile
         box=p.Mailbox(memory=True)
+        layout=dict(LAYOUT)
+        child=CHILD
+        if profiling:
+            layout.update(profile_mlt=True,segments=[{"start":0,"duration":30}])
+            child=child.replace('class Graph:', 'layout["profile_mlt"]=True\nclass Graph:').replace('return bytes((255,pos,0))*4','self.last_profile=(0,0,0,0,0)\n        return bytes((255,pos,0))*4')
+            box.profile_collector=MLTProfile()
         errors=[]
-        with m.Channel.create(LAYOUT) as channel:
+        with m.Channel.create(layout) as channel:
             name=channel.name
-            with managed_process([sys.executable,"-c",CHILD,name],subprocess.DEVNULL,subprocess.DEVNULL,cwd=str(ROOT)) as proc:
+            with managed_process([sys.executable,"-c",child,name],subprocess.DEVNULL,subprocess.DEVNULL,cwd=str(ROOT)) as proc:
                 def run():
                     try:
-                        m.exchange(proc,channel,LAYOUT,box,lambda:None)
+                        m.exchange(proc,channel,layout,box,lambda:None)
                     except BaseException as e:
                         errors.append(e)
                         box.finish("error")
@@ -85,6 +99,8 @@ class MemoryContractTest(unittest.TestCase):
                     thread.join(3)
                 self.assertFalse(thread.is_alive())
                 self.assertEqual(errors,[])
+                if profiling:
+                    self.assertEqual(box.profile_collector.report()["samples"],6)
         with self.assertRaises(FileNotFoundError):
             m.Channel.attach(name,LAYOUT)
 

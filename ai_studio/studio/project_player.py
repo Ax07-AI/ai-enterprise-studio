@@ -29,6 +29,7 @@ class Mailbox:
         self.lock=Lock()
         self.changed=Condition(self.lock)
         self.memory=memory
+        self.profile_collector=None
         self.timing=None
         self.stop=Event()
         self.state="preparing"
@@ -332,6 +333,8 @@ def worker(box,sources):
             pm.prepare_black(layout,folder,box.stop,deadline)
             with tempfile.TemporaryDirectory(prefix="studio-pcm-",dir=folder) as audio_dir:
                 pcm=audio.mix(layout,root,Path(audio_dir),box.stop,time.monotonic()+120)
+            if box.memory and box.profile_collector is not None:
+                layout["profile_mlt"]=True
             (folder/"plan.json").write_text(json.dumps(layout),encoding="utf-8")
             script=Path(__file__).resolve().parents[2]/"outils"/"parcours"/"studio_real_player.py"
             if box.memory:

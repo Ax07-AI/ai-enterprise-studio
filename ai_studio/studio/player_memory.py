@@ -16,8 +16,10 @@ import time
 import uuid
 
 from .models import require
+from .mlt_profile import validate_phases
 
 HEADER=struct.Struct("<4sIQQQQ")
+PROFILE=struct.Struct("<6Q")  # serial + five phase durations, opt-in trailer
 MAGIC=b"HQF1"
 READY,REQUEST,RESULT,UPDATE,UPDATED,PREVIEW,PREVIEW_RESULT=1,2,3,4,5,6,7
 MAX_UPDATE=8192
@@ -40,6 +42,18 @@ def unpack(raw):
     magic,kind,serial,pos,size,decode_ns=HEADER.unpack(raw)
     require(magic==MAGIC and kind in (READY,REQUEST,RESULT,UPDATE,UPDATED,PREVIEW,PREVIEW_RESULT),"Protocole mémoire MLT divergent")
     return kind,serial,pos,size,decode_ns
+
+
+def pack_profile(serial,phases,decode_ns):
+    require(type(serial) is int and serial>0,"Série profil MLT invalide")
+    return PROFILE.pack(serial,*validate_phases(phases,decode_ns))
+
+
+def unpack_profile(raw,serial,decode_ns):
+    require(len(raw)==PROFILE.size,"Taille profil MLT divergente")
+    actual,*phases=PROFILE.unpack(raw)
+    require(actual==serial and serial>0,"Série profil MLT divergente")
+    return validate_phases(phases,decode_ns)
 
 
 if os.name=="nt":
@@ -91,11 +105,14 @@ class Channel:
                 "Identifiant IPC invalide")
         self.name=name
         self.size=capacity(layout)
+        self.profile_enabled=layout.get("profile_mlt") is True
+        self.profile_offset=HEADER.size+max(self.size,MAX_UPDATE)
+        mapping_size=self.profile_offset+(PROFILE.size if self.profile_enabled else 0)
         self.stack=ExitStack()
         try:
-            self.memory=SharedMemory(name=name,create=create,size=HEADER.size+max(self.size,MAX_UPDATE) if create else 0)
+            self.memory=SharedMemory(name=name,create=create,size=mapping_size if create else 0)
             self.stack.callback(self.memory.close)
-            require(self.memory.size>=HEADER.size+max(self.size,MAX_UPDATE),"Tampon IPC trop court")
+            require(self.memory.size>=mapping_size,"Tampon IPC trop court")
             self.request=EventHandle("Local\\"+name+"_request",create)
             self.stack.callback(self.request.close)
             self.reply=EventHandle("Local\\"+name+"_reply",create)
@@ -120,7 +137,9 @@ class Channel:
     def __exit__(self,*exc):
         self.stack.close()
 
-    def write(self,kind,serial=0,pos=0,raw=None,decode_ns=0):
+    def write(self,kind,serial=0,pos=0,raw=None,decode_ns=0,profile=None):
+        if self.profile_enabled and kind in (RESULT,PREVIEW_RESULT):
+            self.memory.buf[self.profile_offset:self.profile_offset+PROFILE.size]=pack_profile(serial,profile,decode_ns)
         if raw is not None:
             require(type(raw) is bytes and len(raw)==self.size,"Image IPC tronquée")
             self.memory.buf[HEADER.size:HEADER.size+self.size]=raw
@@ -144,6 +163,10 @@ class Channel:
 
     def header(self):
         return unpack(bytes(self.memory.buf[:HEADER.size]))
+
+    def profile(self,serial,decode_ns):
+        require(self.profile_enabled,"Profil MLT non activé")
+        return unpack_profile(bytes(self.memory.buf[self.profile_offset:self.profile_offset+PROFILE.size]),serial,decode_ns)
 
     def pixels(self):
         return bytes(self.memory.buf[HEADER.size:HEADER.size+self.size])
@@ -173,7 +196,10 @@ def serve(graph,channel):
             raw=graph.preview(pos,override)
             decode=time.monotonic_ns()-start
             last=serial
-            channel.write(PREVIEW_RESULT,serial,pos,raw,decode)
+            if graph.layout.get("profile_mlt") is True:
+                channel.write(PREVIEW_RESULT,serial,pos,raw,decode,profile=graph.last_profile)
+            else:
+                channel.write(PREVIEW_RESULT,serial,pos,raw,decode)
             channel.reply.signal()
             continue
         require(kind==REQUEST and serial>last and size==0 and decode_ns==0
@@ -182,7 +208,10 @@ def serve(graph,channel):
         start=time.monotonic_ns()
         raw=graph.frame(pos)
         decode=time.monotonic_ns()-start
-        channel.write(RESULT,serial,pos,raw,decode)
+        if graph.layout.get("profile_mlt") is True:
+            channel.write(RESULT,serial,pos,raw,decode,profile=graph.last_profile)
+        else:
+            channel.write(RESULT,serial,pos,raw,decode)
         channel.reply.signal()
 
 
@@ -243,12 +272,15 @@ def exchange(proc,channel,layout,box,check_revision,pcm=None):
         require(kind==(PREVIEW_RESULT if preview is not None else RESULT) and actual_serial==serial and actual_pos==pos
                 and size==channel.size,"Réponse mémoire MLT divergente")
         raw=channel.pixels()
+        phases=channel.profile(serial,decode_ns) if layout.get("profile_mlt") is True else None
         elapsed=time.monotonic_ns()-start
         require(decode_ns<=elapsed,"Horloge de décodage divergente")
         if time.monotonic()>=next_check:
             check_revision()
             next_check=time.monotonic()+RECHECK_SECONDS
         timing=(decode_ns//1000,(elapsed-decode_ns)//1000)
+        if phases is not None and box.profile_collector is not None:
+            box.profile_collector.record(layout,pos,phases,decode_ns,preview is not None)
         if preview is not None:
             box.deliver_preview(preview,raw,timing)
         else:
