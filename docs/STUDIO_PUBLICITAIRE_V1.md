@@ -79,3 +79,16 @@ le mixage et la colorimétrie professionnels sont reportés, sans activation par
 des expériences RGB ni changement des exports. Ne résoudre que les blocages
 observés du parcours V1. Garder la branche de migration, les commits [skip ci],
 aucune modification de main ou de workflow, et aucune activation payante sans accord.
+
+
+## P1.1 — Brief et storyboard locaux (première livraison React)
+
+`#/studio/advertising` : formulaires bornés, 3 formats, 15/30 s, français/anglais,
+proposition déterministe de scènes temporisées et validation locale. L'identité
+et la révision du brief sont liées à la proposition ; modifier un champ invalide
+la proposition et sa revue. Textes repris sans traduction ni affirmation inventée.
+La simulation n'appelle aucun fournisseur et ne crée ni tâche, ni projet, ni fichier.
+Le brouillon est éphémère, perdu à la sortie de la page. Les indications de visuel
+ne sont pas des médias générés ; la durée de voix réelle reste à vérifier.
+Prochain sous-lot : contrat serveur et proposition de storyboard par l'agent,
+avec consentement de coût et protection contre les réponses obsolètes.

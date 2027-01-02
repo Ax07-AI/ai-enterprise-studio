@@ -81,3 +81,5 @@ test('dossiers Stripe : route positive et sûre',()=>{
 test('route montage React limitée aux identifiants Studio',()=>{const id='a'.repeat(32);assert.equal(studioRefFromHash('#/studio/'+id),id);assert.equal(resolvePreviewPage('#/studio/'+id),'studio');assert.equal(studioHref(id),'/react-preview/index.html#/studio/'+id);assert.equal(studioRefFromHash('#/studio/../'),null);assert.throws(()=>studioHref('bad'));});
 
 test('route des réglages vocaux distincte des projets',()=>{assert.equal(resolvePreviewPage('#/studio/voices'),'studio');assert.equal(studioRefFromHash('#/studio/voices'),null);assert.equal(resolvePreviewPage('#/studio/voices/extra'),'home');});
+
+test('route publicitaire distincte des projets et sous-routes inconnues',()=>{assert.equal(resolvePreviewPage('#/studio/advertising'),'studio');assert.equal(studioRefFromHash('#/studio/advertising'),null);assert.equal(resolvePreviewPage('#/studio/advertising/extra'),'home');});
