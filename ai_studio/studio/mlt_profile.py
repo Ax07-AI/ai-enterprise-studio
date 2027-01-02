@@ -48,6 +48,11 @@ class MLTProfile:
         self.groups={}
         self.samples=0
         self.dropped=0
+        self.proxy_sizes=set()
+
+    def register_proxy_sizes(self,sizes):
+        with self.lock:
+            self.proxy_sizes.update(tuple(size) for size in sizes)
 
     def record(self,layout,pos,phases,decode_ns,preview=False):
         phases=validate_phases(phases,decode_ns)
@@ -64,7 +69,8 @@ class MLTProfile:
         with self.lock:
             groups={key:rows[:] for key,rows in self.groups.items()}
             samples,dropped=self.samples,self.dropped
-        return {"scope":"MLT Python call phases; decoded IPC results, including speculative or discarded frames; get_image may include lazy decode/composition/conversion",
+            sizes=sorted(self.proxy_sizes)
+        return {**({"video_proxy_sizes":[{"width":w,"height":h} for w,h in sizes]} if sizes else {}),"scope":"MLT Python call phases; decoded IPC results, including speculative or discarded frames; get_image may include lazy decode/composition/conversion",
                 "samples":samples,"dropped":dropped,"groups":[
                     {"kind":kind,"active_visual_clips":layers,
                      **{name:stats([row[i] for row in rows]) for i,name in enumerate((*PHASES,"other","mlt_total"))}}

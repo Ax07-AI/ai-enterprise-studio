@@ -17,7 +17,9 @@ def main():
     scenarios=parser.add_mutually_exclusive_group()
     scenarios.add_argument("--stress",action="store_true",help="Montage de 30 secondes, superpositions et automations")
     scenarios.add_argument("--scenario",choices=("long120","long300","layers6"),help="Recette étendue : 120 s, 300 s, ou six couches")
-    parser.add_argument("--preview-resolution",choices=("640x360","480x270"),help="Résolution expérimentale du rendu MLT dynamique (défaut : inchangé)")
+    resolution=parser.add_mutually_exclusive_group()
+    resolution.add_argument("--preview-resolution",choices=("640x360","480x270"),help="Résolution expérimentale du rendu MLT dynamique (défaut : inchangé)")
+    resolution.add_argument("--proxy-resolution",choices=("640x360","480x270"),help="Proxies vidéo expérimentaux, moniteur dynamique 960 × 540 inchangé")
     parser.add_argument("--measure-mlt",action="store_true",help="Mesurer les phases des appels MLT internes (opt-in)")
     parser.add_argument("--measure-resources",action="store_true",help="Échantillonner CPU/RAM du processus et de ses descendants Windows")
     parser.add_argument("--keepalive-rgb",action="store_true",help="Expérience HTTP persistante pour les samples RGB uniquement")
@@ -45,6 +47,9 @@ def main():
         if args.preview_resolution:
             server.native_preview_resolution=args.preview_resolution
             emit(f"Aperçu MLT expérimental : {args.preview_resolution} (composition native, proxies inchangés).")
+        if args.proxy_resolution:
+            server.native_proxy_resolution=args.proxy_resolution
+            emit(f"Proxies vidéo expérimentaux : maximum {args.proxy_resolution} (moniteur 960x540 inchangé).")
         if args.measure_mlt:
             from ai_studio.studio.mlt_profile import MLTProfile
             server.native_mlt_profile=MLTProfile()

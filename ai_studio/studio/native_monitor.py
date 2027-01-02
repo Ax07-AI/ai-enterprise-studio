@@ -51,7 +51,7 @@ class Monitor:
         self.adaptive=AdaptivePrefetch()
         self.stale=False
         session=ProjectSession(port,f"{auth.cookie_name(port)}={owner}")
-        self.thread=Thread(target=player.worker,args=(self.box,lambda cancel:player.project_sources(session,snap,cancel,cache,automation=self.automation)),
+        self.thread=Thread(target=player.worker,args=(self.box,lambda cancel:player.project_sources(session,snap,cancel,cache,automation=self.automation,proxy_resolution=self.box.proxy_resolution)),
                            name="studio-web-monitor")
 
     def owned(self,owner):
@@ -170,6 +170,7 @@ def command(handler,store,parts,data):
                 current.adaptive=AdaptivePrefetch("4.1")
             current.box.profile_collector=getattr(server,"native_mlt_profile",None)
             current.box.preview_resolution=getattr(server,"native_preview_resolution",None)
+            current.box.proxy_resolution=getattr(server,"native_proxy_resolution",None)
             server.native_monitor=current
             current.thread.start()
         elif len(parts)==2 and parts[1] in ("seek","close"):

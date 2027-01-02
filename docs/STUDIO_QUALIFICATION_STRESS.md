@@ -619,3 +619,30 @@ mesurer les 10 scrubs, vérifier visuellement cadrage et transformations,
 puis fermer et conserver le rapport MLT et ressources. Comparer à 960 × 540,
 puis tester éventuellement `480x270`. Pixels RGB : 44,4 % et 25 % de la
 référence respectivement. Le gain réel et la qualité visuelle restent à mesurer.
+
+
+### Proxies vidéo réduits, moniteur 960 × 540
+
+Comparaison de sortie seule (proxies standard) : 960 × 540 = 26,4 images/s,
+106 sauts ; 640 × 360 = 26,8 images/s, 93 sauts ; 480 × 270 = 27,4 images/s,
+76 sauts. À six couches, la médiane de get_image passe de 28,407 à 24,509 ms,
+le total MLT de 33,224 à 28,748 ms et le P95 scrub de 106,9 à 112,3 ms.
+Le gain de sortie est modeste vis-à-vis de la réduction de pixels.
+
+Pour isoler le poids des sources, conserver la résolution du graphe/Canvas
+à 960 × 540, réduire uniquement les proxies vidéo H.264 (ratio conservé,
+seuils de 640 × 360 ou 480 × 270). Images fixes, audio, réglages d’encodage
+hors résolution, cadence, durée et exports restent inchangés. Les proxies
+vidéo réduits sont validés à leur propre limite et séparés dans le cache ;
+les entrées standard, audio et image conservent leurs clés historiques.
+Mode réservé au graphe dynamique 960 × 540, exclusif de la réduction de sortie.
+Avec le profilage MLT, `video_proxy_sizes` indique les dimensions effectives
+uniques des proxies vidéo préparés, sans identifiant ni chemin.
+
+```bash
+cd "/c/Users/xavie/OneDrive/Bureau/Claude AI Entreprise v-gpt/Command-HQ-V2"
+python -I outils/parcours/studio_desktop_qualification.py --scenario layers6 --adaptive-rgb-41 --measure-resources --measure-mlt --proxy-resolution 480x270 --port 18766
+```
+
+Vérifier le cadrage, le JSON WebView2 (960 × 540, 900 images, 30 fps), faire
+la lecture complète et les dix scrubs. Les performances Windows restent à qualifier.

@@ -152,3 +152,72 @@ class ProjectProxyTest(unittest.TestCase):
         self.assertIsNone(cache.restore(("b",),target,None,10**20))
         self.assertFalse(target.exists())
         self.assertEqual(cache.size,0)
+
+    def test_reduced_video_proxy_cache_resolution_and_audio(self):
+        import hashlib
+        from ai_studio.studio.proxy_cache import ProxyCache
+        aid=self.add("video",2*TICKS,".mp4")
+        source=self.folder/"source.mp4"
+        self.ffmpeg("-f","lavfi","-i","testsrc2=size=1280x720:rate=25:duration=2",
+                    "-f","lavfi","-i","sine=frequency=440:sample_rate=44100:duration=2",
+                    "-c:v","libx264","-threads","1","-c:a","aac",str(source))
+        self.files={aid:source}
+        original=source.read_bytes()
+        cache=ProxyCache()
+        self.addCleanup(cache.close)
+        first={"media":{aid:{"sha256":hashlib.sha256(original).hexdigest(),"size":len(original),"suffix":".mp4"}}}
+        def pcm(path):
+            return subprocess.check_output(["ffmpeg","-v","error","-nostdin","-i",str(path),
+                    "-map","0:a:0","-c:a","pcm_s16le","-f","s16le","-"],timeout=30)
+        with patch.object(pp,"manifest",return_value=first),patch.object(pp,"prepared_media",self.sources):
+            with pp.prepared_proxies(None,self.snapshot,cache=cache) as result:
+                standard=result[aid]
+                self.assertEqual((standard["width"],standard["height"]),(960,540))
+                audio=pcm(standard["path"])
+                with self.assertRaisesRegex(StudioError,"Dimensions du proxy"):
+                    pp.validate_proxy(shutil.which("ffprobe"),standard["path"],"video",Fraction(25),
+                                      2*TICKS,2*TICKS,True,None,10**20,resolution="480x270")
+            for resolution,size in pp.VIDEO_PROXY_RESOLUTIONS.items():
+                with pp.prepared_proxies(None,self.snapshot,cache=cache,resolution=resolution) as result:
+                    proxy=result[aid]
+                    self.assertEqual((proxy["width"],proxy["height"]),size)
+                    self.assertEqual(proxy["frames"],50)
+                    self.assertTrue(proxy["audio"])
+                    self.assertEqual(pcm(proxy["path"]),audio)
+                with patch.object(pp,"command",side_effect=AssertionError("cache non réutilisé")):
+                    with pp.prepared_proxies(None,self.snapshot,cache=cache,resolution=resolution) as result:
+                        self.assertEqual((result[aid]["width"],result[aid]["height"]),size)
+            with patch.object(pp,"command",side_effect=AssertionError("cache standard perdu")):
+                with pp.prepared_proxies(None,self.snapshot,cache=cache) as result:
+                    self.assertEqual((result[aid]["width"],result[aid]["height"]),(960,540))
+            self.assertEqual(len(cache.entries),3)
+            # Exercise the actual monitor source plan through the validated cache.
+            from ai_studio.studio import project_player as player
+            from ai_studio.studio.project_dynamic import rect
+            from ai_studio.studio.mlt_profile import MLTProfile
+            self.doc["schema_version"]=2
+            self.doc["tracks"][0]["clips"][0]["effects"]={"scale":50}
+            snapshot_before=deepcopy(self.snapshot)
+            with patch.object(player,"manifest",return_value=first):
+                with player.project_sources(None,self.snapshot,None,cache) as (base,_,__):
+                    self.assertTrue(base["dynamic"])
+                    self.assertEqual((base["width"],base["height"]),(960,540))
+                with player.project_sources(None,self.snapshot,None,cache,proxy_resolution="480x270") as (reduced,_,__):
+                    self.assertEqual((reduced["width"],reduced["height"]),(960,540))
+                    self.assertEqual(reduced["video_proxy_sizes"],[(480,270)])
+                    self.assertEqual(reduced["audio"],base["audio"])
+                    self.assertEqual(reduced["total"],base["total"])
+                    self.assertEqual(rect(reduced,reduced["clips"][0],0),rect(base,base["clips"][0],0))
+                    collector=MLTProfile()
+                    collector.register_proxy_sizes(reduced["video_proxy_sizes"])
+                    self.assertEqual(collector.report()["video_proxy_sizes"],[{"width":480,"height":270}])
+            self.assertEqual(self.snapshot,snapshot_before)
+        self.assertEqual(source.read_bytes(),original)
+
+    def test_non_video_proxy_commands_unchanged(self):
+        for kind,suffix in (("image",".png"),("audio",".wav")):
+            args=("ffmpeg",Path("source"+suffix),Path("target"+suffix),kind,Fraction(25),10000000)
+            self.assertEqual(pp.command(*args,resolution="480x270"),pp.command(*args))
+        for invalid in ("1920x1080","800x600",True,[]):
+            with self.assertRaises(StudioError):
+                pp.proxy_dimensions("video",invalid)

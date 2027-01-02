@@ -21,6 +21,15 @@ MAX_OUTPUT = 512*1024*1024
 MAX_LOG = 256*1024
 DEADLINE = 300
 RATE = 48000
+VIDEO_PROXY_RESOLUTIONS={"640x360":(640,360),"480x270":(480,270)}
+
+
+def proxy_dimensions(kind,resolution=None):
+    require(resolution is None or (isinstance(resolution,str) and resolution in VIDEO_PROXY_RESOLUTIONS),
+            "Résolution de proxy de qualification invalide")
+    if resolution is not None and kind=="video":
+        return VIDEO_PROXY_RESOLUTIONS[resolution]
+    return 960,540
 
 
 def plan(snapshot):
@@ -93,11 +102,12 @@ def ceil_ratio(value):
     return -(-value.numerator//value.denominator)
 
 
-def command(binary,source,target,kind,fps,limit,has_audio=False):
+def command(binary,source,target,kind,fps,limit,has_audio=False,*,resolution=None):
     args=[binary,"-nostdin","-hide_banner","-loglevel","error","-n","-max_alloc","67108864",
           "-threads","2",*input_args(source),"-map_metadata","-1","-map_chapters","-1",
           "-filter_threads","1","-sn","-dn"]
-    scale="scale=960:540:force_original_aspect_ratio=decrease:force_divisible_by=2,setsar=1"
+    w,h=proxy_dimensions(kind,resolution)
+    scale=f"scale={w}:{h}:force_original_aspect_ratio=decrease:force_divisible_by=2,setsar=1"
     if kind=="video":
         args += ["-map","0:v:0","-vf",f"{scale},fps={fps.numerator}/{fps.denominator}",
                  "-c:v","libx264","-preset","ultrafast","-crf","20","-g","1","-bf","0",
@@ -116,7 +126,8 @@ def command(binary,source,target,kind,fps,limit,has_audio=False):
     return args+["-fs",str(limit),str(target)]
 
 
-def validate_proxy(ffprobe,path,kind,fps,needed,duration,has_audio,cancel,deadline):
+def validate_proxy(ffprobe,path,kind,fps,needed,duration,has_audio,cancel,deadline,*,resolution=None):
+    max_w,max_h=proxy_dimensions(kind,resolution)
     streams=probe(ffprobe,path,cancel,deadline)
     videos=[s for s in streams if s.get("codec_type")=="video"]
     audio=[s for s in streams if s.get("codec_type")=="audio"]
@@ -137,7 +148,7 @@ def validate_proxy(ffprobe,path,kind,fps,needed,duration,has_audio,cancel,deadli
     require(len(videos)==1 and len(audio)==int(has_audio),"Flux du proxy divergents")
     v=videos[0]
     width,height=v.get("width"),v.get("height")
-    require(type(width) is int and type(height) is int and 2<=width<=960 and 2<=height<=540
+    require(type(width) is int and type(height) is int and 2<=width<=max_w and 2<=height<=max_h
             and width%2==height%2==0 and v.get("sample_aspect_ratio") in ("1:1",None),
             "Dimensions du proxy divergentes")
     if kind=="image":
@@ -160,7 +171,8 @@ def validate_proxy(ffprobe,path,kind,fps,needed,duration,has_audio,cancel,deadli
 
 
 @contextmanager
-def prepared_proxies(session,snapshot,*,cancel=None,cache=None):
+def prepared_proxies(session,snapshot,*,cancel=None,cache=None,resolution=None):
+    proxy_dimensions("video",resolution)
     fps,used=plan(snapshot)
     first=manifest(session,snapshot)
     if not used:
@@ -181,11 +193,13 @@ def prepared_proxies(session,snapshot,*,cancel=None,cache=None):
             target=folder/(aid+{"video":".mp4","audio":".wav","image":".png"}[kind])
             row=first["media"].get(aid) if cache is not None else None
             key=("proxy-v1",row["sha256"],row["size"],row["suffix"],kind,asset["duration_ticks"],fps.numerator,fps.denominator,ffmpeg) if cache is not None and row else None
+            if key is not None and kind=="video" and resolution is not None:
+                key=key+("video-resolution",resolution)
             cached=cache.restore(key,target,cancel,deadline) if key is not None else None
             if cached is not None:
                 size=target.stat().st_size
                 require(0<size<remaining,"Quota de proxy atteint")
-                meta=validate_proxy(ffprobe,target,kind,fps,needed,asset["duration_ticks"],cached.get("audio",False),cancel,deadline)
+                meta=validate_proxy(ffprobe,target,kind,fps,needed,asset["duration_ticks"],cached.get("audio",False),cancel,deadline,resolution=resolution)
                 remaining-=size
                 result[aid]={"path":target,"kind":kind,"bytes":size,**meta}
                 continue
@@ -203,8 +217,8 @@ def prepared_proxies(session,snapshot,*,cancel=None,cache=None):
                 require(len(audios)==1,"Sources audio multiples non qualifiées")
             has_audio=kind=="video" and bool(audios)
             require(remaining>4096,"Quota de proxy atteint")
-            run(command(ffmpeg,source,target,kind,fps,remaining,has_audio),cancel,deadline,target=target,limit=remaining)
-            meta=validate_proxy(ffprobe,target,kind,fps,needed,asset["duration_ticks"],has_audio,cancel,deadline)
+            run(command(ffmpeg,source,target,kind,fps,remaining,has_audio,resolution=resolution),cancel,deadline,target=target,limit=remaining)
+            meta=validate_proxy(ffprobe,target,kind,fps,needed,asset["duration_ticks"],has_audio,cancel,deadline,resolution=resolution)
             if key is not None:
                 cache.remember(key,target,meta,cancel,deadline)
             size=target.stat().st_size

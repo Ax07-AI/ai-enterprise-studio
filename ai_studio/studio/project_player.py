@@ -43,6 +43,7 @@ class Mailbox:
         self.memory=memory
         self.profile_collector=None
         self.preview_resolution=None
+        self.proxy_resolution=None
         self.timing=None
         self.stop=Event()
         self.state="preparing"
@@ -281,9 +282,11 @@ def exchange(proc,folder,layout,box,check_revision,pcm=None):
 
 
 @contextmanager
-def project_sources(session,snapshot,cancel,cache=None,*,automation=None):
+def project_sources(session,snapshot,cancel,cache=None,*,automation=None,proxy_resolution=None):
     layout=pm.plan(snapshot)
     require(layout is not None,"Projet vide : aucune image à lire")
+    if proxy_resolution is not None:
+        require((layout["width"],layout["height"])==(960,540),"Proxies réduits réservés à la qualification 960 × 540")
     first=manifest(session,snapshot)
     def recheck():
         if layout.get("dynamic"):
@@ -294,17 +297,20 @@ def project_sources(session,snapshot,cancel,cache=None,*,automation=None):
                     manifest(session,latest)["media"]==first["media"],"Projet modifié : rouvre le moniteur")
         else:
             require(manifest(session,snapshot)==first,"Projet modifié : rouvre le moniteur")
-    with prepared_proxies(session,snapshot,cancel=cancel,cache=cache) as proxies:
+    with prepared_proxies(session,snapshot,cancel=cancel,cache=cache,resolution=proxy_resolution) as proxies:
         pm.validate_sources(layout,proxies)
         from .project_dynamic import prepare_layout
         visual={cid:curves for cid,curves in (automation or {}).items()
                 if any(k in curves for k in ("x","y","scale","opacity"))}
         if not prepare_layout(layout,snapshot,proxies,cancel,time.monotonic()+120,automation=visual):
+            require(proxy_resolution is None,"Proxies réduits réservés au graphe dynamique")
             require(not visual,"Composition animée non qualifiée pour ce montage")
             pm.prepare_visual(layout,proxies,cancel,time.monotonic()+120)
         root=next(iter(proxies.values()))["path"].parent
         require(all(p["path"].parent==root for p in proxies.values()),"Dossier proxy divergent")
         layout["audio"]=audio.audio_plan(snapshot,proxies,automation=automation)
+        if proxy_resolution is not None:
+            layout["video_proxy_sizes"]=sorted({(p["width"],p["height"]) for p in proxies.values() if p["kind"]=="video"})
         yield layout,root,recheck
 
 
@@ -349,6 +355,8 @@ def worker(box,sources):
                 pcm=audio.mix(layout,root,Path(audio_dir),box.stop,time.monotonic()+120)
             if box.memory and box.profile_collector is not None:
                 layout["profile_mlt"]=True
+                if "video_proxy_sizes" in layout:
+                    box.profile_collector.register_proxy_sizes(layout["video_proxy_sizes"])
             (folder/"plan.json").write_text(json.dumps(layout),encoding="utf-8")
             script=Path(__file__).resolve().parents[2]/"outils"/"parcours"/"studio_real_player.py"
             if box.memory:
