@@ -1,0 +1,81 @@
+# Studio publicitaire IA — périmètre V1 et audit de reprise
+
+Décision produit du 02/01/2027 : fournir un Studio qui produit des clips publicitaires
+à l'aide des agents IA. Ne pas chercher la parité avec un logiciel de montage professionnel.
+Audit statique sur la branche `migration/react-frontend`, référence `db63b2e69249ea15c44a0de9a372be90e4b0d192`.
+Les conclusions portent sur le code et les qualifications existantes, pas sur une recette
+de génération payante ou de publication réelle.
+
+## Ce que l'on réutilise
+
+| Capacité | Preuve dans le dépôt | État / limite |
+|---|---|---|
+| Agent Vidéo, tâches et brief de chaîne | `ai_studio/__main__.py` (cmd_video_nouvelle), `ai_studio/tools/video.py`, `catalogue/chaines/promo-fr.*` | Le CLI crée une tâche propriétaire à partir d'un sujet. Parcours historiquement orienté YouTube, pas encore un brief publicitaire structuré dans React. |
+| Storyboard et rendu direct | `ai_studio/video.py`, `ai_studio/tools/video.py` | Validation des scènes title/points/stat/text/cta/screen, voix, textes animés et sous-titres planifiés, vérification des médias approuvés et export FFmpeg. Les formats du moteur agent sont short/long, et screen utilise une image approuvée ; ce moteur ne monte pas des clips générés arbitraires. |
+| Voix off | `ai_studio/tts.py`, `ai_studio/video_settings.py`, `frontend/src/features/studio/VoicesPage.tsx` | Intégration de voix existante et réglages par chaîne. Ne pas confondre avec les fixtures audio de Creative. Aucun appel ni écoute fournisseur réelle effectué pendant cet audit. |
+| Génération multimédia | `ai_studio/multimedia/creative.py`, `catalog.py`, `runway.py`, `runway_service.py` | Catalogue, file, estimation, simulation et transport Runway isolé ; la façade publique est en simulation et live_enabled=false. Images et STT Creative sont des fixtures, pas une preuve de génération IA réelle. Le port financier ne lance pas de génération. |
+| Transfert vers montage | `ai_studio/multimedia/studio_source.py`, `ai_studio/studio/creative_transfer.py` et `creative_owner.py` | Contrats de provenance, référence vérifiée, consentement et transfert protégé. Réutiliser, ne pas contourner. |
+| Montage, formats et export | `ai_studio/studio/models.py`, `studio/render/`, `frontend/src/features/studio/` | Projets 16:9, 9:16, 1:1, timeline, médias, export FFmpeg et rendu de textes/captions. Le moniteur MLT ne qualifie pas encore les pistes texte/sous-titres (voir project_mlt.py) : l'export et l'aperçu natif doivent être différenciés explicitement. |
+| Arrangement automatique | `ai_studio/studio/arrangement/models.py`, `providers.py`, `api.py` | Proposition bornée sur médias sélectionnés, revue révisionnée ; LocalSimulation n'est pas un agent IA réel. Le contrat existant H1 ajoute des pistes média, pas un storyboard publicitaire complet. |
+| Publication | `ai_studio/studio_publication.py`, `tools/video.py`, `PublicationPanel.tsx` | Réutiliser les contrôles de provenance, droits, empreinte du rendu, relecture juridique et décision propriétaire. Aucun envoi réel dans la V1 de qualification. |
+
+Le Studio React affiche l'éditeur de projets et la médiathèque ; les parcours Creative
+protégés restent accessibles via des liens vers l'ancienne interface. Il manque surtout
+une expérience unifiée de création guidée. Ne pas ajouter un nouveau moteur, un deuxième
+système de tâches, un second store de médias ou un circuit de paiement parallèle.
+
+## Parcours cible minimal
+
+1. **Brief** : produit/service, public cible, objectif, bénéfice vérifiable, message et CTA,
+   format (9:16, 16:9 ou 1:1), durée cible (proposition : 15 ou 30 secondes), langue,
+   éléments de marque ou références approuvées. Le propriétaire choisit le plafond
+   avant une opération payante ; pas de fournisseur ni de budget implicite.
+2. **Proposition de storyboard** : scènes courtes, texte à l'écran, narration, durée,
+   média existant ou besoin de génération. Distinguer une proposition IA d'un rendu
+   validé ; revue humaine avant génération payante.
+3. **Médias** : sélectionner des sources approuvées, réutiliser les jobs Creative en
+   simulation, puis seulement qualifier un fournisseur réel autorisé. Les coûts,
+   erreurs et résultats incertains passent par les contrats et garde-fous existants.
+4. **Assemblage** : créer un brouillon de montage révisionné lié au brief ; organiser
+   clips, voix, sous-titres et CTA. Ne jamais modifier les originaux ni publier.
+5. **Revue et export** : afficher une prévisualisation (rendu MP4 brouillon si une
+   fonctionnalité n'est pas qualifiée dans MLT), permettre une correction simple,
+   puis exporter en MP4. Publication dissociée et soumise aux validations existantes.
+
+## Ordre et critères de livraison
+
+- **P1 — brief + scénario** : interface React avec validation et contrat de brief borné ;
+  réutiliser les tâches de l'agent Vidéo. D'abord une proposition de storyboard sur
+  fixture, sans appel fournisseur, dépense, modification ou publication réelle.
+  Une demande doit avoir une identité et une révision ; la réponse doit correspondre
+  au brief validé. Refus explicite des résultats obsolètes et des instructions hors
+  contrat. Pas de lancement automatique de la chaîne actuelle qui enchaîne directement
+  render_video et propose_video.
+- **P2 — publicité de démonstration de bout en bout** : 15/30 s, médias fictifs ou
+  approuvés, voix/subtitles de qualification, projet associé, aperçu et MP4 contrôlé
+  au format choisi. Un rendu sans IA réelle doit être étiqueté simulation.
+- **P3 — fournisseur réel à décider** : qualification séparée de la génération
+  image/vidéo, consentement par opération, devis/plafond, provenance, retries interdits
+  en cas d'incertitude ; une première publicité réelle après accord explicite.
+- **P4 — usage courant** : modèles publicitaires simples, choix de format/voix,
+  navigation et récupération d'échec, recette Windows et CI globale lorsque disponible.
+  Les fonctions professionnelles plus poussées ne sont pas un prérequis.
+
+## Critère de V1
+
+Sur un profil de qualification, un propriétaire peut fournir un brief, vérifier le
+storyboard, obtenir les médias (simulation d'abord), corriger le résultat et exporter
+un MP4 de 15–30 s au format choisi. La durée, les textes lisibles, la présence de la
+voix si demandée et les droits des médias sont contrôlés. Le vrai mode IA ne sera
+déclaré qualifié qu'après un parcours réel autorisé, distinct de la simulation.
+
+## Performances et branches
+
+Les derniers tests synthétiques sur six couches donnent 27,7 FPS et 67 sauts sur
+900 images (proxies 480 × 270, moniteur 960 × 540). Les résultats de référence à
+trois couches et cinq minutes sont proches de 30 FPS. Cela suffit pour reprendre
+la construction du parcours publicitaire ; l'optimisation combinée, le GPU,
+le mixage et la colorimétrie professionnels sont reportés, sans activation par défaut
+des expériences RGB ni changement des exports. Ne résoudre que les blocages
+observés du parcours V1. Garder la branche de migration, les commits [skip ci],
+aucune modification de main ou de workflow, et aucune activation payante sans accord.

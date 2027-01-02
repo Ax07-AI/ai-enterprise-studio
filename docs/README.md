@@ -15,6 +15,7 @@ Mise à jour le 08/12/2026. Tout ce qui est listé ici est tenu à jour. Les com
 
 | Document | Pour quoi faire |
 |---|---|
+| [STUDIO_PUBLICITAIRE_V1.md](STUDIO_PUBLICITAIRE_V1.md) | Priorité produit Studio vidéo : audit et parcours publicitaire IA V1 |
 | [FEUILLE_DE_ROUTE.md](FEUILLE_DE_ROUTE.md) | Lots à venir, dans l'ordre, avec leur critère de fin |
 | [CONTINUITE.md](CONTINUITE.md) | Reprendre le développement : architecture, commandes de test, CI, journal des PR |
 | [CONTRIBUTION.md](CONTRIBUTION.md) | Branches, PR, revue, CI |
