@@ -8,6 +8,7 @@ import {parseAnimatedDoc,type AnimatedDoc} from '../features/studio/automation-d
 import * as Templates from '../features/studio/templates.ts';
 import * as Arrangements from '../features/studio/arrangements.ts';
 import {parseWaveform,parseAudioEnvelopes} from '../features/studio/waveform.ts';
+import {campaignId,parseCampaign,parseCampaigns,type CampaignData} from '../features/studio/advertising-campaign.ts';
 type IO={signal?:AbortSignal;fetcher?:typeof fetch};
 const root='/api/studio-edit';
 function projectPath(id:string){if(!ident(id))throw new ApiError(400,'Projet invalide.');return '/projects/'+id;}
@@ -22,6 +23,15 @@ async function request<T>(path:string,parse:(x:unknown)=>T|null,io:IO={},body?:o
 export async function createAdvertisingProject(input:import('../features/studio/advertising-project.ts').AdvertisingProject,io:IO={}):Promise<Project>{
  if(!ident(input.project_id)||!parseDoc(input.document))throw new ApiError(400,'Projet publicitaire invalide.');
  return request('/advertising-projects',x=>{const p=parseProject(x);return p&&p.id===input.project_id&&p.revision===1&&equal(p.document,input.document)?p:null;},io,input);
+}
+export const getCampaigns=(io?:IO)=>request('/advertising-campaigns',parseCampaigns,io);
+export function getCampaign(id:string,io?:IO){
+ if(!campaignId(id))throw new ApiError(400,'Campagne invalide.');
+ return request('/advertising-campaigns/'+id,x=>{const c=parseCampaign(x);return c?.id===id?c:null;},io);
+}
+export function saveCampaign(id:string,expected_version:number,data:CampaignData,io?:IO){
+ if(!campaignId(id))throw new ApiError(400,'Campagne invalide.');
+ return request('/advertising-campaigns/'+id,x=>{const c=parseCampaign(x);return c?.id===id&&(c.version===expected_version+1||c.version===expected_version)&&equal(c.data,data)?c:null;},io,{expected_version,data});
 }
 export const getProjects=(io?:IO)=>request('/projects',parseProjects,io);
 export const getAssets=(io?:IO)=>request('/assets',parseAssets,io);

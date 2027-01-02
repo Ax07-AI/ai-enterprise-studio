@@ -123,3 +123,22 @@ le propriétaire peut enregistrer le storyboard complet JSON depuis la page avan
 de partir vers la timeline. Le brouillon reste éphémère. Le bouton de réponse
 de test génère un JSON local déterministe (titres bornés à 120 caractères), sans IA.
 La recette graphique et le build React sur Windows restent à qualifier.
+
+## P2.2 — Campagnes persistantes
+
+Les données de campagne sont enregistrées automatiquement dans une table dédiée
+du registre SQLite Studio existant, sous verrou transactionnel et version de
+sauvegarde optimiste. Le brouillon incomplet, la revue du storyboard local,
+l'identité de la demande, le JSON brut, son import/revue et le lien de création
+du projet sont conservés sans dépendre de l'origine WebView. La liste en tête
+du Studio publicitaire permet de rouvrir les campagnes ; la dernière modifiée
+est rouverte au démarrage. Aucun appel fournisseur. Une modification concurrente
+est refusée ; une écriture incertaine suspend l'autosave, avec relecture explicite.
+Attendre la confirmation « Campagne enregistrée » avant fermeture ou navigation.
+Un storyboard approuvé est protégé contre l'édition accidentelle ; dupliquer
+le brief pour une variante. Import volontaire des anciens JSON (brief +
+storyboard), avec nouvelle identité et nouvelle revue, jamais une autorisation
+de dépense. Les brouillons créés avant cette version n'avaient pas de stockage :
+ils restent récupérables seulement à partir d'une copie de leur contenu.
+Le stockage persiste dans le même profil, pas dans les profils temporaires de
+qualification qui sont supprimés à leur fermeture.

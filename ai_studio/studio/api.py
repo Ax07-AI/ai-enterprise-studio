@@ -51,6 +51,12 @@ def _handle(handler, cfg, db, method, parts, q):
     try:
         store = Store(cfg)
         if method == "GET":
+            if parts == ["advertising-campaigns"]:
+                from .advertising_campaigns import list_campaigns
+                return handler._send(200, list_campaigns(store))
+            if len(parts)==2 and parts[0]=="advertising-campaigns":
+                from .advertising_campaigns import get
+                return handler._send(200, get(store,parts[1]))
             if len(parts)==4 and parts[0]=="native-monitor" and parts[2]=="frame":
                 from . import native_monitor
                 return native_monitor.serve_frame(handler,store,parts[1],parts[3])
@@ -140,7 +146,7 @@ def _handle(handler, cfg, db, method, parts, q):
                 require(handler.headers.get_content_type() == "application/octet-stream", "Fichier binaire attendu")
                 length = content_length(handler, MAX_BYTES)
                 return handler._send(200, import_stream(cfg, store, handler.rfile, q("name"), length))
-            data = body(handler,strict=bool(parts and parts[0] in ("arrangements","native-projects","native-library","native-launch","native-monitor","advertising-projects") or len(parts)==4 and parts[0]=="projects" and parts[2]=="automation"))
+            data = body(handler,strict=bool(parts and parts[0] in ("arrangements","native-projects","native-library","native-launch","native-monitor","advertising-projects","advertising-campaigns") or len(parts)==4 and parts[0]=="projects" and parts[2]=="automation"))
             if parts and parts[0]=="native-monitor":
                 from . import native_monitor
                 if len(parts)==3 and parts[2]=="sample":
@@ -186,6 +192,9 @@ def _handle(handler, cfg, db, method, parts, q):
                 from .automation_persistence import save
                 fields(data,("expected_revision","expected_version","document"))
                 return handler._send(200,save(store,parts[1],data["expected_revision"],parts[3],data["expected_version"],data["document"],history=True))
+            if len(parts)==2 and parts[0]=="advertising-campaigns":
+                from .advertising_campaigns import save
+                return handler._send(200, save(store,parts[1],data))
             if parts == ["advertising-projects"]:
                 from .advertising import create
                 return handler._send(201, create(store, data))
